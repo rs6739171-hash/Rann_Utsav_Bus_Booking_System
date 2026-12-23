@@ -39,7 +39,7 @@ jobs:
 
       - uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: "1.9.8"
+          terraform_version: "1.11.4"
 
       - name: Terraform Format Check
         run: terraform fmt -check -recursive
@@ -53,6 +53,7 @@ jobs:
       - name: Terraform Plan
         id: plan
         env:
+          TF_VAR_environment: staging
           TF_VAR_db_password: ${{ secrets.TF_VAR_DB_PASSWORD }}
           TF_VAR_s3_bucket_name: ${{ secrets.TF_VAR_S3_BUCKET_NAME }}
         run: |
@@ -95,13 +96,14 @@ jobs:
 
       - uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: "1.9.8"
+          terraform_version: "1.11.4"
 
       - name: Terraform Init
         run: terraform init
 
       - name: Terraform Apply
         env:
+          TF_VAR_environment: staging
           TF_VAR_db_password: ${{ secrets.TF_VAR_DB_PASSWORD }}
           TF_VAR_s3_bucket_name: ${{ secrets.TF_VAR_S3_BUCKET_NAME }}
         run: terraform apply -auto-approve
