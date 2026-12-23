@@ -1,10 +1,10 @@
 name: CI
 
 on:
-  push:
-    branches: [main, develop]
   pull_request:
-    branches: [main, develop]
+    branches: [main]
+  push:
+    branches: [main]
 
 jobs:
   backend:
@@ -13,6 +13,45 @@ jobs:
     defaults:
       run:
         working-directory: backend
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: rann_utsav
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d rann_utsav"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      APP_ENV: test
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/rann_utsav
+      REDIS_URL: redis://localhost:6379/0
+      JWT_SECRET_KEY: ci-test-jwt-secret
+      RAZORPAY_KEY_ID: rzp_test_ci_key
+      RAZORPAY_KEY_SECRET: rzp_test_ci_secret
+      RAZORPAY_WEBHOOK_SECRET: rzp_test_ci_webhook
+      SMS_API_KEY: ci-test-sms-key
+      AWS_REGION: ap-south-1
+      S3_BUCKET: rann-utsav-ci-bucket
+      BOOKING_END_DATE: "2027-02-28"
+
     steps:
       - uses: actions/checkout@v4
 
@@ -28,19 +67,13 @@ jobs:
           pip install -r requirements.txt
 
       - name: Lint with Ruff
-        run: ruff check app
+        run: ruff check app tests alembic
 
-      - name: Run tests
-        env:
-          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/rann_utsav
-          REDIS_URL: redis://localhost:6379/0
-          JWT_SECRET_KEY: ci-test-secret
-          RAZORPAY_KEY_ID: rzp_test_key
-          RAZORPAY_KEY_SECRET: rzp_test_secret
-          RAZORPAY_WEBHOOK_SECRET: rzp_test_webhook
-          SMS_API_KEY: test-sms-key
-          S3_BUCKET: rann-utsav-test-bucket
-        run: pytest
+      - name: Run Alembic migrations
+        run: alembic upgrade head
+
+      - name: Run Pytest
+        run: pytest -v
 
   frontend:
     name: Frontend (Next.js 16 + TypeScript)
@@ -48,6 +81,7 @@ jobs:
     defaults:
       run:
         working-directory: frontend
+
     steps:
       - uses: actions/checkout@v4
 
@@ -58,10 +92,10 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
-      - name: Typecheck
-        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
 
       - name: Build
         run: npm run build
