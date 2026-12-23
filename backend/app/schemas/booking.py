@@ -60,6 +60,9 @@ class BookingSeatSummary(BaseModel):
 class BookingLockResponse(BaseModel):
     booking_id: int
     booking_ref: str
+    razorpay_order_id: str
+    razorpay_key_id: str
+    amount_paise: int
     schedule_id: int
     trip_date: date
     experience_code: ExperienceCode

@@ -15,12 +15,14 @@ from app.models import (
     Experience,
     ExperienceCode,
     Guest,
+    Payment,
     SeatStatus,
     TripSchedule,
     TripStatus,
     Vehicle,
     VehicleType,
 )
+from app.services import razorpay_service
 
 
 class _Result:
@@ -92,6 +94,7 @@ class BookingFakeDB:
         self.schedules: list[TripSchedule] = []
         self.bookings: list[Booking] = []
         self.booking_seats: list[BookingSeat] = []
+        self.payments: list[Payment] = []
         self._next_id = 100
 
     async def execute(self, stmt: object) -> _Result:
@@ -184,6 +187,10 @@ class BookingFakeDB:
             obj.id = self._next_id
             self._next_id += 1
             self.booking_seats.append(obj)
+        elif isinstance(obj, Payment) and getattr(obj, "id", None) is None:
+            obj.id = self._next_id
+            self._next_id += 1
+            self.payments.append(obj)
 
     async def flush(self) -> None:
         return None
@@ -199,8 +206,17 @@ class BookingFakeDB:
 
 
 @pytest.fixture()
-def booking_env() -> tuple[BookingFakeDB, dict[str, str]]:
+def booking_env(monkeypatch: pytest.MonkeyPatch) -> tuple[BookingFakeDB, dict[str, str]]:
     fake_db = BookingFakeDB()
+
+    class FakeOrderAPI:
+        def create(self, data: dict[str, object]) -> dict[str, object]:
+            return {"id": "order_test_12345", "amount": data["amount"], "currency": "INR"}
+
+    class FakeRazorpayClient:
+        order = FakeOrderAPI()
+
+    monkeypatch.setattr(razorpay_service, "get_razorpay_client", lambda: FakeRazorpayClient())
 
     async def override_db():
         yield fake_db
@@ -413,6 +429,9 @@ def test_lock_seats_validation_conflict_and_success(
         assert ok.status_code == 201
         body = ok.json()
         assert body["booking_ref"].startswith("LJS-")
+        assert body["razorpay_order_id"] == "order_test_12345"
+        assert body["amount_paise"] == 420000
+        assert body["razorpay_key_id"]
         assert body["status"] == BookingStatus.PENDING_PAYMENT.value
         assert body["seat_count"] == 2
         assert Decimal(body["base_amount"]) == Decimal("4000.00")

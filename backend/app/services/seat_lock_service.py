@@ -29,6 +29,7 @@ from app.schemas.booking import (
     SeatMapItem,
     VehicleScheduleAvailability,
 )
+from app.services.razorpay_service import create_order_for_booking
 
 LOCK_DURATION_MINUTES = 10
 SOLD_OUT_MESSAGE = (
@@ -320,9 +321,14 @@ async def lock_seats(
 
     await db.refresh(booking)
 
+    payment, amount_paise = await create_order_for_booking(db=db, booking=booking)
+
     return BookingLockResponse(
         booking_id=booking.id,
         booking_ref=booking.booking_ref,
+        razorpay_order_id=payment.razorpay_order_id,
+        razorpay_key_id=settings.RAZORPAY_KEY_ID,
+        amount_paise=amount_paise,
         schedule_id=schedule.id,
         trip_date=schedule.trip_date,
         experience_code=experience.code,
