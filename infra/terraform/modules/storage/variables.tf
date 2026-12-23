@@ -11,3 +11,9 @@ variable "domain_name" {
   type        = string
   default     = ""
 }
+
+variable "enable_cloudfront" {
+  description = "Whether to provision CloudFront distribution and OAC policy"
+  type        = bool
+  default     = false
+}

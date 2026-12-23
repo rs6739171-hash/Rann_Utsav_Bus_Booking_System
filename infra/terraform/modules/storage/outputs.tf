@@ -7,7 +7,7 @@ output "bucket_arn" {
 }
 
 output "cloudfront_domain_name" {
-  value = aws_cloudfront_distribution.this.domain_name
+  value = length(aws_cloudfront_distribution.this) > 0 ? aws_cloudfront_distribution.this[0].domain_name : ""
 }
 
 output "acm_certificate_arn" {

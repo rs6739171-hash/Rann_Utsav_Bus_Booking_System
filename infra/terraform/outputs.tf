@@ -14,6 +14,11 @@ output "rds_endpoint" {
 }
 
 output "cloudfront_url" {
-  description = "CloudFront distribution domain name for S3 assets"
-  value       = "https://${module.storage.cloudfront_domain_name}"
+  description = "CloudFront distribution domain name for S3 assets (if enabled)"
+  value       = module.storage.cloudfront_domain_name != "" ? "https://${module.storage.cloudfront_domain_name}" : "manual-cdn"
+}
+
+output "redis_endpoint" {
+  description = "ElastiCache Redis 7 endpoint"
+  value       = module.database.redis_endpoint
 }

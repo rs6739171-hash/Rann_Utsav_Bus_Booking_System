@@ -30,6 +30,7 @@ resource "aws_s3_bucket_public_access_block" "this" {
 }
 
 resource "aws_cloudfront_origin_access_control" "this" {
+  count                             = var.enable_cloudfront ? 1 : 0
   name                              = "${var.name_prefix}-s3-oac"
   description                       = "OAC for ${var.bucket_name}"
   origin_access_control_origin_type = "s3"
@@ -38,7 +39,7 @@ resource "aws_cloudfront_origin_access_control" "this" {
 }
 
 resource "aws_acm_certificate" "placeholder" {
-  count             = var.domain_name != "" ? 1 : 0
+  count             = var.enable_cloudfront && var.domain_name != "" ? 1 : 0
   domain_name       = var.domain_name
   validation_method = "DNS"
 
@@ -48,6 +49,7 @@ resource "aws_acm_certificate" "placeholder" {
 }
 
 resource "aws_cloudfront_distribution" "this" {
+  count           = var.enable_cloudfront ? 1 : 0
   enabled         = true
   is_ipv6_enabled = true
   comment         = "Vista Dome invoices and media CDN"
@@ -55,7 +57,7 @@ resource "aws_cloudfront_distribution" "this" {
   origin {
     domain_name              = aws_s3_bucket.this.bucket_regional_domain_name
     origin_id                = "s3-${aws_s3_bucket.this.id}"
-    origin_access_control_id = aws_cloudfront_origin_access_control.this.id
+    origin_access_control_id = aws_cloudfront_origin_access_control.this[0].id
   }
 
   default_cache_behavior {
@@ -86,6 +88,8 @@ resource "aws_cloudfront_distribution" "this" {
 }
 
 data "aws_iam_policy_document" "s3_cloudfront_policy" {
+  count = var.enable_cloudfront ? 1 : 0
+
   statement {
     actions   = ["s3:GetObject"]
     resources = ["${aws_s3_bucket.this.arn}/*"]
@@ -98,12 +102,13 @@ data "aws_iam_policy_document" "s3_cloudfront_policy" {
     condition {
       test     = "StringEquals"
       variable = "AWS:SourceArn"
-      values   = [aws_cloudfront_distribution.this.arn]
+      values   = [aws_cloudfront_distribution.this[0].arn]
     }
   }
 }
 
 resource "aws_s3_bucket_policy" "this" {
+  count  = var.enable_cloudfront ? 1 : 0
   bucket = aws_s3_bucket.this.id
-  policy = data.aws_iam_policy_document.s3_cloudfront_policy.json
+  policy = data.aws_iam_policy_document.s3_cloudfront_policy[0].json
 }
