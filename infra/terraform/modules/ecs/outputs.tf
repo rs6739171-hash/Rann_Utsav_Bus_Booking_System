@@ -13,3 +13,11 @@ output "ecs_cluster_name" {
 output "ecs_service_name" {
   value = aws_ecs_service.backend.name
 }
+
+output "frontend_ecr_repository_url" {
+  value = aws_ecr_repository.frontend.repository_url
+}
+
+output "frontend_ecs_service_name" {
+  value = aws_ecs_service.frontend.name
+}

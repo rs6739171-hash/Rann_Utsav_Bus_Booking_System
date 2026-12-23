@@ -59,7 +59,7 @@ jobs:
             --task-definition "$ECS_TASK_DEFINITION" \
             --launch-type FARGATE \
             --network-configuration "$NETWORK_CONFIG" \
-            --overrides '{"containerOverrides":[{"name":"backend","command":["alembic","upgrade","head"]}]}' \
+            --overrides '{"containerOverrides":[{"name":"backend","command":["sh","-c","alembic upgrade head && python -m app.scripts.seed"]}]}' \
             --query "tasks[0].taskArn" \
             --output text)
 

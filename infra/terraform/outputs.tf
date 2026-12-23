@@ -8,6 +8,11 @@ output "ecr_repository_url" {
   value       = module.ecs.ecr_repository_url
 }
 
+output "frontend_ecr_repository_url" {
+  description = "ECR repository URL for the frontend Docker image"
+  value       = module.ecs.frontend_ecr_repository_url
+}
+
 output "rds_endpoint" {
   description = "RDS PostgreSQL 16 endpoint"
   value       = module.database.rds_endpoint
