@@ -1,10 +1,18 @@
-# Uncomment and configure after provisioning the remote state S3 bucket and DynamoDB lock table.
-# terraform {
-#   backend "s3" {
-#     bucket         = "lallooji-rann-utsav-tfstate"
-#     key            = "vista-dome/terraform.tfstate"
-#     region         = "ap-south-1"
-#     dynamodb_table = "lallooji-rann-utsav-tflock"
-#     encrypt        = true
-#   }
-# }
+terraform {
+  required_version = ">= 1.9.0"
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"
+    }
+  }
+
+  backend "s3" {
+    bucket       = "lallooji-rann-utsav-tfstate-305641779054"
+    key          = "vista-dome/staging/terraform.tfstate"
+    region       = "ap-south-1"
+    encrypt      = true
+    use_lockfile = true
+  }
+}
