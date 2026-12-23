@@ -139,7 +139,7 @@ class AdminOpsFakeDB:
             aid = next((v for v in params.values() if isinstance(v, int)), None)
             return _Result([a for a in self.admins if a.id == aid and a.is_active])
 
-        if "FROM bookings JOIN trip_schedules" in sql:
+        if "FROM bookings" in sql and "coalesce(" not in sql and "count(" not in sql and "FROM bookings JOIN trip_schedules" in sql:
             rows = [
                 (
                     b,
