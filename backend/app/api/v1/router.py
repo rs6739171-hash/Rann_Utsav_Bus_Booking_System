@@ -1,8 +1,12 @@
 from fastapi import APIRouter
 
+from app.api.v1.admin_auth import router as admin_auth_router
+from app.api.v1.guest_auth import router as guest_auth_router
 from app.core.config import get_settings
 
 api_router = APIRouter()
+api_router.include_router(guest_auth_router)
+api_router.include_router(admin_auth_router)
 
 
 @api_router.get("/meta", tags=["meta"])

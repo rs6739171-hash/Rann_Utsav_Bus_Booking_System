@@ -12,6 +12,11 @@ redis_client: Redis = Redis.from_url(
 )
 
 
+async def get_redis() -> Redis:
+    """FastAPI dependency returning the shared async Redis client."""
+    return redis_client
+
+
 async def check_redis_connection() -> bool:
     """Verify Redis connectivity with PING."""
     try:
