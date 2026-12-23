@@ -1,3 +1,4 @@
+import uuid
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -15,6 +16,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
     func,
     text,
 )
@@ -139,31 +141,6 @@ class TripSchedule(TimestampMixin, Base):
     seats: Mapped[list["BookingSeat"]] = relationship(back_populates="schedule")
 
 
-class Guest(Base):
-    """Guest profile for booking passengers."""
-
-    __tablename__ = "guests"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    full_name: Mapped[str] = mapped_column(String(150), nullable=False)
-    email: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
-    phone: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
-    room_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
-    is_verified: Mapped[bool] = mapped_column(
-        Boolean,
-        default=False,
-        server_default=text("false"),
-        nullable=False,
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        nullable=False,
-    )
-
-    bookings: Mapped[list["Booking"]] = relationship(back_populates="guest")
-
-
 class Admin(TimestampMixin, Base):
     """Internal staff and super-admin accounts."""
 
@@ -194,8 +171,19 @@ class Booking(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     booking_ref: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
-    guest_id: Mapped[int] = mapped_column(
-        ForeignKey("guests.id", ondelete="RESTRICT"),
+    guest_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    guest_email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    guest_phone: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    pax_count: Mapped[int] = mapped_column(
+        Integer,
+        default=1,
+        server_default=text("1"),
+        nullable=False,
+    )
+    ticket_token: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        default=uuid.uuid4,
+        unique=True,
         nullable=False,
         index=True,
     )
@@ -204,7 +192,6 @@ class Booking(Base):
         nullable=False,
         index=True,
     )
-    room_number_snapshot: Mapped[str | None] = mapped_column(String(50), nullable=True)
     seat_count: Mapped[int] = mapped_column(Integer, nullable=False)
     base_amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     gst_amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
@@ -232,7 +219,6 @@ class Booking(Base):
         nullable=False,
     )
 
-    guest: Mapped["Guest"] = relationship(back_populates="bookings")
     schedule: Mapped["TripSchedule"] = relationship(back_populates="bookings")
     seats: Mapped[list["BookingSeat"]] = relationship(
         back_populates="booking",

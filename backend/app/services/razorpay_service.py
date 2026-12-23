@@ -98,7 +98,6 @@ async def confirm_booking_payment(
     razorpay_signature: str | None = None,
     method: str | None = None,
     raw_webhook_payload: dict[str, Any] | None = None,
-    guest_id: int | None = None,
 ) -> tuple[Payment, Booking]:
     """Idempotently mark payment CAPTURED, confirm booking/seats, and update booked_count."""
     payment = (
@@ -119,12 +118,6 @@ async def confirm_booking_payment(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Booking not found.",
-        )
-
-    if guest_id is not None and booking.guest_id != guest_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You are not authorized to verify this booking payment.",
         )
 
     if (

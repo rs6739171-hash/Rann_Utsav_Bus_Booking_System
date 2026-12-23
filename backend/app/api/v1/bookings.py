@@ -1,19 +1,20 @@
 from datetime import date
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.security import get_current_guest
+from app.core.security import get_optional_admin
 from app.models import (
+    Admin,
     Booking,
     BookingSeat,
     BookingStatus,
     Experience,
     ExperienceCode,
-    Guest,
     TripSchedule,
     Vehicle,
 )
@@ -21,7 +22,7 @@ from app.schemas.booking import (
     AvailabilityResponse,
     BookingLockRequest,
     BookingLockResponse,
-    GuestBookingItem,
+    BookingLookupResponse,
 )
 from app.services import seat_lock_service
 from app.services.ticket_service import generate_ticket_pdf
@@ -51,72 +52,21 @@ async def get_availability_endpoint(
 async def lock_seats_endpoint(
     payload: BookingLockRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_guest: Annotated[Guest, Depends(get_current_guest)],
 ) -> BookingLockResponse:
-    """Atomically lock selected seats for 10 minutes for an authenticated guest."""
-    return await seat_lock_service.lock_seats(
-        db=db,
-        guest=current_guest,
-        payload=payload,
-    )
+    """Publicly lock selected seats for 10 minutes with direct contact & pax info."""
+    return await seat_lock_service.lock_seats(db=db, payload=payload)
 
 
-@router.get("/bookings/me", response_model=list[GuestBookingItem])
-async def list_my_bookings_endpoint(
+@router.get("/bookings/lookup", response_model=BookingLookupResponse)
+async def lookup_booking_endpoint(
+    booking_ref: Annotated[str, Query(min_length=3)],
+    contact: Annotated[str, Query(min_length=3, description="Guest email or 10-digit phone")],
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_guest: Annotated[Guest, Depends(get_current_guest)],
-) -> list[GuestBookingItem]:
-    """List bookings for the authenticated guest (newest first)."""
-    rows = (
-        await db.execute(
-            select(Booking, TripSchedule, Experience, Vehicle)
-            .join(TripSchedule, Booking.schedule_id == TripSchedule.id)
-            .join(Experience, TripSchedule.experience_id == Experience.id)
-            .join(Vehicle, TripSchedule.vehicle_id == Vehicle.id)
-            .where(Booking.guest_id == current_guest.id)
-            .order_by(Booking.created_at.desc())
-        )
-    ).all()
+) -> BookingLookupResponse:
+    """Look up a booking by booking_ref and matching guest email or phone."""
+    cleaned_ref = booking_ref.strip().upper()
+    cleaned_contact = contact.strip()
 
-    items: list[GuestBookingItem] = []
-    for booking, schedule, exp, vehicle in rows:
-        seat_nums = list(
-            (
-                await db.execute(
-                    select(BookingSeat.seat_number).where(
-                        BookingSeat.booking_id == booking.id
-                    )
-                )
-            ).scalars().all()
-        )
-        items.append(
-            GuestBookingItem(
-                booking_id=booking.id,
-                booking_ref=booking.booking_ref,
-                trip_date=schedule.trip_date,
-                experience_code=exp.code,
-                experience_title=exp.title,
-                vehicle_name=vehicle.name,
-                registration_no=vehicle.registration_no,
-                seat_count=booking.seat_count,
-                seat_numbers=seat_nums,
-                base_amount=booking.base_amount,
-                gst_amount=booking.gst_amount,
-                total_amount=booking.total_amount,
-                status=booking.status,
-                created_at=booking.created_at,
-            )
-        )
-    return items
-
-
-@router.get("/bookings/{booking_ref}/ticket")
-async def download_ticket_pdf_endpoint(
-    booking_ref: str,
-    db: Annotated[AsyncSession, Depends(get_db)],
-    current_guest: Annotated[Guest, Depends(get_current_guest)],
-) -> Response:
-    """Download a PDF boarding pass for a confirmed guest booking."""
     row = (
         await db.execute(
             select(Booking, TripSchedule, Experience, Vehicle)
@@ -124,9 +74,68 @@ async def download_ticket_pdf_endpoint(
             .join(Experience, TripSchedule.experience_id == Experience.id)
             .join(Vehicle, TripSchedule.vehicle_id == Vehicle.id)
             .where(
-                Booking.booking_ref == booking_ref,
-                Booking.guest_id == current_guest.id,
+                Booking.booking_ref == cleaned_ref,
+                or_(
+                    Booking.guest_email.ilike(cleaned_contact),
+                    Booking.guest_phone == cleaned_contact,
+                ),
             )
+        )
+    ).one_or_none()
+
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No booking found matching that reference and email/phone.",
+        )
+
+    booking, schedule, exp, vehicle = row
+    seat_nums = list(
+        (
+            await db.execute(
+                select(BookingSeat.seat_number).where(BookingSeat.booking_id == booking.id)
+            )
+        ).scalars().all()
+    )
+
+    return BookingLookupResponse(
+        booking_id=booking.id,
+        booking_ref=booking.booking_ref,
+        ticket_token=booking.ticket_token,
+        trip_date=schedule.trip_date,
+        experience_code=exp.code,
+        experience_title=exp.title,
+        vehicle_name=vehicle.name,
+        registration_no=vehicle.registration_no,
+        guest_name=booking.guest_name,
+        guest_email=booking.guest_email,
+        guest_phone=booking.guest_phone,
+        pax_count=booking.pax_count,
+        seat_count=booking.seat_count,
+        seat_numbers=seat_nums,
+        base_amount=booking.base_amount,
+        gst_amount=booking.gst_amount,
+        total_amount=booking.total_amount,
+        status=booking.status,
+        created_at=booking.created_at,
+    )
+
+
+@router.get("/bookings/{booking_ref}/ticket")
+async def download_ticket_pdf_endpoint(
+    booking_ref: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    token: Annotated[UUID | None, Query()] = None,
+    current_admin: Annotated[Admin | None, Depends(get_optional_admin)] = None,
+) -> Response:
+    """Download a PDF boarding pass using ?token=<ticket_token> OR an Admin Bearer token."""
+    row = (
+        await db.execute(
+            select(Booking, TripSchedule, Experience, Vehicle)
+            .join(TripSchedule, Booking.schedule_id == TripSchedule.id)
+            .join(Experience, TripSchedule.experience_id == Experience.id)
+            .join(Vehicle, TripSchedule.vehicle_id == Vehicle.id)
+            .where(Booking.booking_ref == booking_ref.strip().upper())
         )
     ).one_or_none()
 
@@ -137,6 +146,15 @@ async def download_ticket_pdf_endpoint(
         )
 
     booking, schedule, exp, vehicle = row
+
+    is_admin = current_admin is not None
+    is_valid_token = token is not None and booking.ticket_token == token
+    if not is_admin and not is_valid_token:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Valid ticket_token or Admin authentication is required.",
+        )
+
     if booking.status != BookingStatus.CONFIRMED:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -153,9 +171,10 @@ async def download_ticket_pdf_endpoint(
 
     pdf_bytes = generate_ticket_pdf(
         booking_ref=booking.booking_ref,
-        guest_name=current_guest.full_name,
-        guest_phone=current_guest.phone,
-        room_number=booking.room_number_snapshot,
+        guest_name=booking.guest_name,
+        guest_email=booking.guest_email,
+        guest_phone=booking.guest_phone,
+        pax_count=booking.pax_count,
         experience_title=exp.title,
         trip_date=schedule.trip_date.isoformat(),
         reporting_time=exp.reporting_time,

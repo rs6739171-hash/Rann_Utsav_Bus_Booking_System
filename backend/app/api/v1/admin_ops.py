@@ -41,17 +41,17 @@ async def list_admin_bookings(
     experience_code: Annotated[ExperienceCode | None, Query()] = None,
     vehicle_id: Annotated[int | None, Query()] = None,
     status: Annotated[BookingStatus | None, Query()] = None,
-    room_number: Annotated[str | None, Query()] = None,
+    email: Annotated[str | None, Query()] = None,
     phone: Annotated[str | None, Query()] = None,
 ) -> list[AdminBookingRow]:
-    """List bookings with filters for date, experience, vehicle, status, room, and phone."""
+    """List bookings with filters for date, experience, vehicle, status, email, and phone."""
     return await admin_ops_service.list_admin_bookings(
         db=db,
         trip_date=trip_date,
         experience_code=experience_code,
         vehicle_id=vehicle_id,
         status_filter=status,
-        room_number=room_number,
+        email=email,
         phone=phone,
     )
 

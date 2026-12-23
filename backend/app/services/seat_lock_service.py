@@ -1,4 +1,5 @@
 import secrets
+import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
@@ -14,7 +15,6 @@ from app.models import (
     BookingStatus,
     Experience,
     ExperienceCode,
-    Guest,
     SeatStatus,
     TripSchedule,
     TripStatus,
@@ -188,7 +188,6 @@ async def get_availability(
 
 async def lock_seats(
     db: AsyncSession,
-    guest: Guest,
     payload: BookingLockRequest,
 ) -> BookingLockResponse:
     """Atomically lock selected seats for 10 minutes inside a PostgreSQL transaction."""
@@ -198,18 +197,21 @@ async def lock_seats(
             detail="non_refundable_accepted must be True to lock seats.",
         )
 
-    cleaned_seats = [s.strip() for s in payload.seat_numbers]
-    cleaned_names = [n.strip() for n in payload.passenger_names]
+    cleaned_seats = [s.strip() for s in payload.selected_seats]
     if any(not s for s in cleaned_seats) or len(set(cleaned_seats)) != len(cleaned_seats):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Selected seat_numbers must be non-empty and unique.",
+            detail="selected_seats must be non-empty and unique.",
         )
-    if len(cleaned_seats) != len(cleaned_names) or any(not n for n in cleaned_names):
+    if len(cleaned_seats) != payload.pax_count:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="passenger_names must match seat_numbers and cannot be blank.",
+            detail="Number of selected_seats must equal pax_count.",
         )
+
+    guest_name = payload.guest_name.strip() if payload.guest_name else None
+    guest_email = str(payload.guest_email).strip().lower()
+    guest_phone = payload.guest_phone.strip()
 
     settings = get_settings()
 
@@ -284,9 +286,12 @@ async def lock_seats(
 
     booking = Booking(
         booking_ref=_generate_booking_ref(schedule.trip_date),
-        guest_id=guest.id,
+        guest_name=guest_name,
+        guest_email=guest_email,
+        guest_phone=guest_phone,
+        pax_count=payload.pax_count,
+        ticket_token=uuid.uuid4(),
         schedule_id=schedule.id,
-        room_number_snapshot=guest.room_number,
         seat_count=seat_count,
         base_amount=base_amount,
         gst_amount=gst_amount,
@@ -299,12 +304,12 @@ async def lock_seats(
     await db.flush()
 
     seat_rows: list[BookingSeat] = []
-    for seat_no, pax_name in zip(cleaned_seats, cleaned_names, strict=True):
+    for seat_no in cleaned_seats:
         bs = BookingSeat(
             schedule_id=schedule.id,
             booking_id=booking.id,
             seat_number=seat_no,
-            passenger_name=pax_name,
+            passenger_name=guest_name,
             status=SeatStatus.LOCKED,
         )
         db.add(bs)
@@ -326,6 +331,7 @@ async def lock_seats(
     return BookingLockResponse(
         booking_id=booking.id,
         booking_ref=booking.booking_ref,
+        ticket_token=booking.ticket_token,
         razorpay_order_id=payment.razorpay_order_id,
         razorpay_key_id=settings.RAZORPAY_KEY_ID,
         amount_paise=amount_paise,
@@ -333,6 +339,10 @@ async def lock_seats(
         trip_date=schedule.trip_date,
         experience_code=experience.code,
         experience_title=experience.title,
+        guest_name=booking.guest_name,
+        guest_email=booking.guest_email,
+        guest_phone=booking.guest_phone,
+        pax_count=booking.pax_count,
         seat_count=booking.seat_count,
         base_amount=booking.base_amount,
         gst_amount=booking.gst_amount,

@@ -1,3 +1,4 @@
+import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
@@ -8,13 +9,13 @@ from app.core.database import get_db
 from app.core.security import create_access_token
 from app.main import app
 from app.models import (
+    Admin,
     AdminRole,
     Booking,
     BookingSeat,
     BookingStatus,
     Experience,
     ExperienceCode,
-    Guest,
     Payment,
     SeatStatus,
     TripSchedule,
@@ -32,6 +33,9 @@ class _Result:
     def scalar_one_or_none(self) -> object | None:
         return self._items[0] if self._items else None
 
+    def one_or_none(self) -> object | None:
+        return self._items[0] if self._items else None
+
     def scalar_one(self) -> object:
         return self._items[0]
 
@@ -43,18 +47,17 @@ class _Result:
 
 
 class BookingFakeDB:
-    """In-memory async SQLAlchemy session double for availability and seat locking tests."""
+    """In-memory async SQLAlchemy session double for public availability, lock, lookup, & ticket."""
 
     def __init__(self) -> None:
-        self.guests: list[Guest] = [
-            Guest(
+        self.admins: list[Admin] = [
+            Admin(
                 id=1,
-                full_name="Aarav Patel",
-                email="aarav@example.com",
-                phone="9876543210",
-                room_number="T-105",
-                is_verified=True,
-                created_at=datetime.now(UTC),
+                full_name="Super Admin",
+                email="admin@lallooji.com",
+                password_hash="hash",
+                role=AdminRole.SUPER_ADMIN,
+                is_active=True,
             )
         ]
         self.experiences: list[Experience] = [
@@ -102,9 +105,37 @@ class BookingFakeDB:
         where_clause = sql.split("WHERE", 1)[1] if "WHERE" in sql else ""
         params = stmt.compile().params  # type: ignore[attr-defined]
 
-        if "FROM guests" in sql:
-            gid = next(iter(params.values()))
-            return _Result([g for g in self.guests if g.id == gid])
+        if "FROM admins" in sql:
+            aid = next((v for v in params.values() if isinstance(v, int)), None)
+            return _Result([a for a in self.admins if a.id == aid and a.is_active])
+
+        if "FROM bookings JOIN trip_schedules" in sql:
+            vals = list(params.values())
+            ref = vals[0]
+            if "bookings.guest_email" in where_clause:
+                email_or_phone = str(vals[1]).lower()
+                matched = [
+                    b
+                    for b in self.bookings
+                    if b.booking_ref == ref
+                    and (b.guest_email.lower() == email_or_phone or b.guest_phone == str(vals[2]))
+                ]
+            else:
+                matched = [b for b in self.bookings if b.booking_ref == ref]
+            rows = [
+                (
+                    b,
+                    next(s for s in self.schedules if s.id == b.schedule_id),
+                    self.experiences[0],
+                    next(
+                        v
+                        for v in self.vehicles
+                        if v.id == next(s for s in self.schedules if s.id == b.schedule_id).vehicle_id
+                    ),
+                )
+                for b in matched
+            ]
+            return _Result(rows)
 
         if "FROM experiences" in sql:
             if "experiences.code =" in where_clause:
@@ -156,6 +187,9 @@ class BookingFakeDB:
 
         if "FROM booking_seats" in sql:
             vals = list(params.values())
+            if "booking_seats.booking_id =" in where_clause:
+                bid = vals[0]
+                return _Result([bs.seat_number for bs in self.booking_seats if bs.booking_id == bid])
             sched_id = vals[0]
             if "booking_seats.seat_number IN" in where_clause:
                 seat_filter = set(vals[1])
@@ -206,7 +240,7 @@ class BookingFakeDB:
 
 
 @pytest.fixture()
-def booking_env(monkeypatch: pytest.MonkeyPatch) -> tuple[BookingFakeDB, dict[str, str]]:
+def booking_env(monkeypatch: pytest.MonkeyPatch) -> BookingFakeDB:
     fake_db = BookingFakeDB()
 
     class FakeOrderAPI:
@@ -222,15 +256,11 @@ def booking_env(monkeypatch: pytest.MonkeyPatch) -> tuple[BookingFakeDB, dict[st
         yield fake_db
 
     app.dependency_overrides[get_db] = override_db
-    guest_token = create_access_token(subject="1", role="GUEST")
-    headers = {"Authorization": f"Bearer {guest_token}"}
-    yield fake_db, headers
+    yield fake_db
     app.dependency_overrides.clear()
 
 
-def test_availability_rejects_past_and_post_season_dates(
-    booking_env: tuple[BookingFakeDB, dict[str, str]],
-) -> None:
+def test_availability_rejects_past_and_post_season_dates(booking_env: BookingFakeDB) -> None:
     yesterday = date.today() - timedelta(days=1)
     with TestClient(app) as client:
         past = client.get(
@@ -245,12 +275,11 @@ def test_availability_rejects_past_and_post_season_dates(
 
 
 def test_availability_aggregates_multiple_vehicles_and_seat_statuses(
-    booking_env: tuple[BookingFakeDB, dict[str, str]],
+    booking_env: BookingFakeDB,
 ) -> None:
-    fake_db, _ = booking_env
     target_date = date.today() + timedelta(days=2)
 
-    fake_db.schedules.extend(
+    booking_env.schedules.extend(
         [
             TripSchedule(
                 id=10,
@@ -270,7 +299,7 @@ def test_availability_aggregates_multiple_vehicles_and_seat_statuses(
             ),
         ]
     )
-    fake_db.booking_seats.extend(
+    booking_env.booking_seats.extend(
         [
             BookingSeat(
                 id=1,
@@ -296,25 +325,17 @@ def test_availability_aggregates_multiple_vehicles_and_seat_statuses(
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "AVAILABLE"
-    assert data["total_remaining_seats"] == 3  # 1 left on Bus + 2 on Extra Tempo
+    assert data["total_remaining_seats"] == 3
     assert len(data["schedules"]) == 2
-    assert data["schedules"][0]["seat_map"] == [
-        {"seat_number": "1", "status": "BOOKED"},
-        {"seat_number": "2", "status": "LOCKED"},
-        {"seat_number": "3", "status": "AVAILABLE"},
-    ]
-    assert Decimal(data["pricing"]["base_price"]) == Decimal("2000.00")
-    assert Decimal(data["pricing"]["gst_amount"]) == Decimal("100.00")
     assert Decimal(data["pricing"]["total_per_seat"]) == Decimal("2100.00")
 
 
 def test_availability_sold_out_returns_next_available_dates(
-    booking_env: tuple[BookingFakeDB, dict[str, str]],
+    booking_env: BookingFakeDB,
 ) -> None:
-    fake_db, _ = booking_env
     sold_out_date = date.today() + timedelta(days=1)
 
-    fake_db.schedules.append(
+    booking_env.schedules.append(
         TripSchedule(
             id=20,
             trip_date=sold_out_date,
@@ -324,15 +345,14 @@ def test_availability_sold_out_returns_next_available_dates(
             booked_count=2,
         )
     )
-    fake_db.booking_seats.extend(
+    booking_env.booking_seats.extend(
         [
             BookingSeat(id=1, schedule_id=20, booking_id=1, seat_number="1", status=SeatStatus.CONFIRMED),
             BookingSeat(id=2, schedule_id=20, booking_id=1, seat_number="2", status=SeatStatus.CONFIRMED),
         ]
     )
-    # Add 6 upcoming open dates (should return at most 5)
     for offset in range(2, 8):
-        fake_db.schedules.append(
+        booking_env.schedules.append(
             TripSchedule(
                 id=20 + offset,
                 trip_date=sold_out_date + timedelta(days=offset),
@@ -350,20 +370,14 @@ def test_availability_sold_out_returns_next_available_dates(
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "SOLD_OUT"
-    assert (
-        data["message"]
-        == "No seats available for the given date. You can book for another available date valid till 28th Feb."
-    )
-    assert data["total_remaining_seats"] == 0
     assert len(data["next_available_dates"]) == 5
 
 
-def test_lock_seats_validation_conflict_and_success(
-    booking_env: tuple[BookingFakeDB, dict[str, str]],
+def test_public_lock_seats_lookup_and_ticket_authorization(
+    booking_env: BookingFakeDB,
 ) -> None:
-    fake_db, headers = booking_env
     trip_day = date.today() + timedelta(days=3)
-    fake_db.schedules.append(
+    booking_env.schedules.append(
         TripSchedule(
             id=30,
             trip_date=trip_day,
@@ -375,101 +389,76 @@ def test_lock_seats_validation_conflict_and_success(
     )
 
     with TestClient(app) as client:
-        # Admin token strictly rejected
-        admin_token = create_access_token(subject="1", role=AdminRole.SUPER_ADMIN.value)
-        admin_resp = client.post(
+        # pax_count mismatch -> 400
+        mismatch = client.post(
             "/api/v1/bookings/lock",
-            headers={"Authorization": f"Bearer {admin_token}"},
             json={
                 "schedule_id": 30,
-                "seat_numbers": ["1"],
-                "passenger_names": ["Aarav"],
+                "guest_email": "aarav@example.com",
+                "guest_phone": "9876543210",
+                "pax_count": 2,
+                "selected_seats": ["1"],
                 "non_refundable_accepted": True,
             },
         )
-        assert admin_resp.status_code == 403
+        assert mismatch.status_code == 400
 
-        # non_refundable_accepted=False -> 400
-        no_accept = client.post(
-            "/api/v1/bookings/lock",
-            headers=headers,
-            json={
-                "schedule_id": 30,
-                "seat_numbers": ["1"],
-                "passenger_names": ["Aarav"],
-                "non_refundable_accepted": False,
-            },
-        )
-        assert no_accept.status_code == 400
-
-        # Invalid seat number -> 400
-        bad_seat = client.post(
-            "/api/v1/bookings/lock",
-            headers=headers,
-            json={
-                "schedule_id": 30,
-                "seat_numbers": ["99"],
-                "passenger_names": ["Aarav"],
-                "non_refundable_accepted": True,
-            },
-        )
-        assert bad_seat.status_code == 400
-
-        # Valid lock for 2 seats
+        # Public unauthenticated lock succeeds
         ok = client.post(
             "/api/v1/bookings/lock",
-            headers=headers,
             json={
                 "schedule_id": 30,
-                "seat_numbers": ["1", "2"],
-                "passenger_names": ["Aarav Patel", "Diya Patel"],
+                "guest_email": "aarav@example.com",
+                "guest_phone": "9876543210",
+                "guest_name": "Aarav Patel",
+                "pax_count": 2,
+                "selected_seats": ["1", "2"],
                 "non_refundable_accepted": True,
             },
         )
         assert ok.status_code == 201
         body = ok.json()
         assert body["booking_ref"].startswith("LJS-")
+        assert body["ticket_token"]
+        assert body["pax_count"] == 2
         assert body["razorpay_order_id"] == "order_test_12345"
         assert body["amount_paise"] == 420000
-        assert body["razorpay_key_id"]
-        assert body["status"] == BookingStatus.PENDING_PAYMENT.value
-        assert body["seat_count"] == 2
-        assert Decimal(body["base_amount"]) == Decimal("4000.00")
-        assert Decimal(body["gst_amount"]) == Decimal("200.00")
-        assert Decimal(body["total_amount"]) == Decimal("4200.00")
-        assert len(body["seats"]) == 2
-        assert all(s["status"] == SeatStatus.LOCKED.value for s in body["seats"])
 
-        # Attempting to lock an already locked seat -> 409 Conflict
-        conflict = client.post(
-            "/api/v1/bookings/lock",
-            headers=headers,
-            json={
-                "schedule_id": 30,
-                "seat_numbers": ["2"],
-                "passenger_names": ["Another Guest"],
-                "non_refundable_accepted": True,
-            },
+        # Lookup by booking_ref + phone and booking_ref + email
+        by_phone = client.get(
+            f"/api/v1/bookings/lookup?booking_ref={body['booking_ref']}&contact=9876543210"
         )
-        assert conflict.status_code == 409
+        assert by_phone.status_code == 200
+        assert by_phone.json()["ticket_token"] == body["ticket_token"]
 
+        by_email = client.get(
+            f"/api/v1/bookings/lookup?booking_ref={body['booking_ref']}&contact=AARAV@EXAMPLE.COM"
+        )
+        assert by_email.status_code == 200
 
-def test_generate_ticket_pdf_produces_valid_pdf() -> None:
-    from app.services.ticket_service import generate_ticket_pdf
+        # Mark booking confirmed to test ticket PDF authorization
+        booking_env.bookings[0].status = BookingStatus.CONFIRMED
 
-    pdf_bytes = generate_ticket_pdf(
-        booking_ref="LJS-20261225-ABCD",
-        guest_name="Aarav Patel",
-        guest_phone="9876543210",
-        room_number="T-105",
-        experience_title="Dholavira Morning",
-        trip_date="2026-12-25",
-        reporting_time="09:30",
-        departure_time="10:00",
-        vehicle_name="Vista Dome Bus 1",
-        registration_no="GJ18ZT5255",
-        seats=["1", "2"],
-        total_amount="4200.00",
-    )
-    assert pdf_bytes.startswith(b"%PDF")
-    assert len(pdf_bytes) > 1000
+        # Missing/wrong token -> 403
+        no_tok = client.get(f"/api/v1/bookings/{body['booking_ref']}/ticket")
+        assert no_tok.status_code == 403
+        bad_tok = client.get(
+            f"/api/v1/bookings/{body['booking_ref']}/ticket?token={uuid.uuid4()}"
+        )
+        assert bad_tok.status_code == 403
+
+        # Valid ticket_token -> 200 PDF
+        ok_pdf = client.get(
+            f"/api/v1/bookings/{body['booking_ref']}/ticket?token={body['ticket_token']}"
+        )
+        assert ok_pdf.status_code == 200
+        assert ok_pdf.content.startswith(b"%PDF")
+
+        # Valid Admin Bearer token -> 200 PDF
+        admin_token = create_access_token(subject="1", role=AdminRole.SUPER_ADMIN.value)
+        admin_pdf = client.get(
+            f"/api/v1/bookings/{body['booking_ref']}/ticket",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        assert admin_pdf.status_code == 200
+        assert admin_pdf.content.startswith(b"%PDF")

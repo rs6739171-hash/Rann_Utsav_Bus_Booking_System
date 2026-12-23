@@ -1,5 +1,3 @@
-import hashlib
-import hmac
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
@@ -12,13 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.models import Admin, AdminRole, Guest
+from app.models import Admin, AdminRole
 
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
-GUEST_TOKEN_EXPIRE_HOURS = 24
 REFRESH_TOKEN_EXPIRE_DAYS = 7
-GUEST_COOKIE_NAME = "guest_access_token"
 
 password_hasher = PasswordHash.recommended()
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -32,23 +28,6 @@ def hash_password(password: str) -> str:
 def verify_password(plain_password: str, password_hash: str) -> bool:
     """Verify a plaintext password against an Argon2 hash."""
     return password_hasher.verify(plain_password, password_hash)
-
-
-def hash_otp(phone: str, otp: str) -> str:
-    """Compute an HMAC-SHA256 digest for an OTP bound to a phone number."""
-    settings = get_settings()
-    msg = f"{phone}:{otp}".encode()
-    return hmac.new(
-        settings.JWT_SECRET_KEY.encode("utf-8"),
-        msg,
-        hashlib.sha256,
-    ).hexdigest()
-
-
-def verify_otp_hash(phone: str, otp: str, expected_hash: str) -> bool:
-    """Constant-time comparison of a candidate OTP against its stored HMAC hash."""
-    candidate = hash_otp(phone, otp)
-    return hmac.compare_digest(candidate, expected_hash)
 
 
 def create_access_token(
@@ -108,14 +87,9 @@ def decode_token(token: str) -> dict[str, Any]:
 def _extract_token(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None,
-    cookie_name: str | None = None,
 ) -> str:
     if credentials is not None and credentials.credentials:
         return credentials.credentials
-    if cookie_name:
-        cookie_token = request.cookies.get(cookie_name)
-        if cookie_token:
-            return cookie_token
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Authentication credentials were not provided",
@@ -123,51 +97,12 @@ def _extract_token(
     )
 
 
-async def get_current_guest(
-    request: Request,
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> Guest:
-    """Authenticate a guest via Bearer token or HTTP-only cookie; strictly reject admin tokens."""
-    token = _extract_token(request, credentials, cookie_name=GUEST_COOKIE_NAME)
-    payload = decode_token(token)
-
-    if payload.get("token_type") != "access":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token type",
-        )
-    if payload.get("role") != "GUEST":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Guest access required",
-        )
-
-    try:
-        guest_id = int(payload["sub"])
-    except (KeyError, TypeError, ValueError) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token subject",
-        ) from exc
-
-    guest = (
-        await db.execute(select(Guest).where(Guest.id == guest_id))
-    ).scalar_one_or_none()
-    if guest is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Guest account not found",
-        )
-    return guest
-
-
 async def get_current_admin(
     request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Admin:
-    """Authenticate an admin via Bearer token; strictly reject guest tokens."""
+    """Authenticate an admin via Bearer token."""
     token = _extract_token(request, credentials)
     payload = decode_token(token)
 
@@ -200,3 +135,14 @@ async def get_current_admin(
             detail="Admin account not found or inactive",
         )
     return admin
+
+
+async def get_optional_admin(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Admin | None:
+    """Return authenticated Admin if Bearer token is provided, else None."""
+    if credentials is None or not credentials.credentials:
+        return None
+    return await get_current_admin(request=request, credentials=credentials, db=db)

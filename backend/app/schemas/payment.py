@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from pydantic import BaseModel
 
 from app.models import BookingStatus, PaymentStatus
@@ -13,5 +15,6 @@ class PaymentVerifyResponse(BaseModel):
     status: str
     booking_id: int
     booking_ref: str
+    ticket_token: UUID
     booking_status: BookingStatus
     payment_status: PaymentStatus

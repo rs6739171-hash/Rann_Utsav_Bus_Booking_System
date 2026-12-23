@@ -19,7 +19,6 @@ from app.models import (
     BookingStatus,
     Experience,
     ExperienceCode,
-    Guest,
     Payment,
     PaymentStatus,
     Refund,
@@ -138,13 +137,12 @@ async def list_admin_bookings(
     experience_code: ExperienceCode | None = None,
     vehicle_id: int | None = None,
     status_filter: BookingStatus | None = None,
-    room_number: str | None = None,
+    email: str | None = None,
     phone: str | None = None,
 ) -> list[AdminBookingRow]:
     """List bookings with optional filters for the admin bookings table."""
     stmt = (
-        select(Booking, Guest, TripSchedule, Experience, Vehicle)
-        .join(Guest, Booking.guest_id == Guest.id)
+        select(Booking, TripSchedule, Experience, Vehicle)
         .join(TripSchedule, Booking.schedule_id == TripSchedule.id)
         .join(Experience, TripSchedule.experience_id == Experience.id)
         .join(Vehicle, TripSchedule.vehicle_id == Vehicle.id)
@@ -158,14 +156,14 @@ async def list_admin_bookings(
         stmt = stmt.where(Vehicle.id == vehicle_id)
     if status_filter is not None:
         stmt = stmt.where(Booking.status == status_filter)
-    if room_number:
-        stmt = stmt.where(Booking.room_number_snapshot.ilike(f"%{room_number.strip()}%"))
+    if email:
+        stmt = stmt.where(Booking.guest_email.ilike(f"%{email.strip()}%"))
     if phone:
-        stmt = stmt.where(Guest.phone.ilike(f"%{phone.strip()}%"))
+        stmt = stmt.where(Booking.guest_phone.ilike(f"%{phone.strip()}%"))
 
     rows = (await db.execute(stmt)).all()
     items: list[AdminBookingRow] = []
-    for booking, guest, sched, exp, veh in rows:
+    for booking, sched, exp, veh in rows:
         seat_nums = list(
             (
                 await db.execute(
@@ -186,9 +184,10 @@ async def list_admin_bookings(
                 vehicle_id=veh.id,
                 vehicle_name=veh.name,
                 registration_no=veh.registration_no,
-                guest_name=guest.full_name,
-                guest_phone=guest.phone,
-                room_number=booking.room_number_snapshot,
+                guest_name=booking.guest_name,
+                guest_email=booking.guest_email,
+                guest_phone=booking.guest_phone,
+                pax_count=booking.pax_count,
                 seat_count=booking.seat_count,
                 seat_numbers=seat_nums,
                 total_amount=booking.total_amount,
@@ -330,8 +329,9 @@ async def export_ledger_xlsx(db: AsyncSession) -> bytes:
             "Vehicle",
             "Registration No",
             "Guest Name",
+            "Email",
             "Phone",
-            "Room No",
+            "Pax",
             "Seats",
             "Seat Count",
             "Total Amount (INR)",
@@ -346,9 +346,10 @@ async def export_ledger_xlsx(db: AsyncSession) -> bytes:
                 r.experience_title,
                 r.vehicle_name,
                 r.registration_no,
-                r.guest_name,
+                r.guest_name or "",
+                r.guest_email,
                 r.guest_phone,
-                r.room_number or "",
+                r.pax_count,
                 ", ".join(r.seat_numbers),
                 r.seat_count,
                 float(r.total_amount),
@@ -373,8 +374,9 @@ async def export_ledger_csv(db: AsyncSession) -> str:
             "vehicle",
             "registration_no",
             "guest_name",
-            "phone",
-            "room_number",
+            "guest_email",
+            "guest_phone",
+            "pax_count",
             "seats",
             "seat_count",
             "total_amount",
@@ -389,9 +391,10 @@ async def export_ledger_csv(db: AsyncSession) -> str:
                 r.experience_title,
                 r.vehicle_name,
                 r.registration_no,
-                r.guest_name,
+                r.guest_name or "",
+                r.guest_email,
                 r.guest_phone,
-                r.room_number or "",
+                r.pax_count,
                 "|".join(r.seat_numbers),
                 r.seat_count,
                 f"{r.total_amount:.2f}",
@@ -430,9 +433,9 @@ async def export_manifest_pdf(
     y = height - 40 * mm
     c.setFont("Helvetica-Bold", 9)
     c.drawString(20 * mm, y, "Ref")
-    c.drawString(55 * mm, y, "Guest")
-    c.drawString(95 * mm, y, "Phone")
-    c.drawString(125 * mm, y, "Room")
+    c.drawString(52 * mm, y, "Guest / Email")
+    c.drawString(102 * mm, y, "Phone")
+    c.drawString(130 * mm, y, "Pax")
     c.drawString(145 * mm, y, "Vehicle")
     c.drawString(175 * mm, y, "Seats")
     y -= 6 * mm
@@ -444,9 +447,9 @@ async def export_manifest_pdf(
             y = height - 20 * mm
             c.setFont("Helvetica", 9)
         c.drawString(20 * mm, y, r.booking_ref)
-        c.drawString(55 * mm, y, r.guest_name[:20])
-        c.drawString(95 * mm, y, r.guest_phone)
-        c.drawString(125 * mm, y, r.room_number or "-")
+        c.drawString(52 * mm, y, (r.guest_name or r.guest_email)[:22])
+        c.drawString(102 * mm, y, r.guest_phone)
+        c.drawString(130 * mm, y, str(r.pax_count))
         c.drawString(145 * mm, y, r.registration_no)
         c.drawString(175 * mm, y, ",".join(r.seat_numbers))
         y -= 5.5 * mm

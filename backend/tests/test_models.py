@@ -6,7 +6,6 @@ def test_all_expected_tables_registered() -> None:
         "vehicles",
         "experiences",
         "trip_schedules",
-        "guests",
         "admins",
         "bookings",
         "booking_seats",

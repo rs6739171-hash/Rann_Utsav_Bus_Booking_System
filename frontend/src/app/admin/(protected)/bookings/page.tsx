@@ -21,7 +21,7 @@ export default function AdminBookingsPage() {
   const [experienceCode, setExperienceCode] = useState("");
   const [vehicleId, setVehicleId] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  const [roomNumber, setRoomNumber] = useState("");
+  const [emailFilter, setEmailFilter] = useState("");
   const [phone, setPhone] = useState("");
 
   // Cancel & Refund modal state
@@ -44,7 +44,7 @@ export default function AdminBookingsPage() {
           experience_code: experienceCode || undefined,
           vehicle_id: vehicleId || undefined,
           status: statusFilter || undefined,
-          room_number: roomNumber || undefined,
+          email: emailFilter || undefined,
           phone: phone || undefined,
         }),
         getAdminVehicles(),
@@ -56,7 +56,7 @@ export default function AdminBookingsPage() {
     } finally {
       setLoading(false);
     }
-  }, [tripDate, experienceCode, vehicleId, statusFilter, roomNumber, phone]);
+  }, [tripDate, experienceCode, vehicleId, statusFilter, emailFilter, phone]);
 
   useEffect(() => {
     loadBookings();
@@ -157,9 +157,9 @@ export default function AdminBookingsPage() {
         </select>
         <input
           type="text"
-          placeholder="Room / Tent No."
-          value={roomNumber}
-          onChange={(e) => setRoomNumber(e.target.value)}
+          placeholder="Guest Email"
+          value={emailFilter}
+          onChange={(e) => setEmailFilter(e.target.value)}
           className="rounded-xl border border-[#d7c4a9] px-3 py-2 text-xs outline-none"
         />
         <input
@@ -177,9 +177,9 @@ export default function AdminBookingsPage() {
           <thead className="border-b border-[#e7d8c3] bg-[#fbf8f3] text-xs font-semibold uppercase tracking-wider text-stone-600">
             <tr>
               <th className="px-4 py-3">Ref</th>
-              <th className="px-4 py-3">Guest</th>
+              <th className="px-4 py-3">Email &amp; Phone</th>
               <th className="px-4 py-3">Date &amp; Experience</th>
-              <th className="px-4 py-3">Vehicle &amp; Seats</th>
+              <th className="px-4 py-3">Vehicle &amp; Pax</th>
               <th className="px-4 py-3">Total</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3 text-right">Action</th>
@@ -206,11 +206,11 @@ export default function AdminBookingsPage() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="font-medium text-[#162033]">
-                      {row.guest_name}
+                      {row.guest_email}
                     </div>
                     <div className="text-xs text-stone-500">
-                      {row.guest_phone}
-                      {row.room_number ? ` · Tent ${row.room_number}` : ""}
+                      +91 {row.guest_phone}
+                      {row.guest_name ? ` · ${row.guest_name}` : ""}
                     </div>
                   </td>
                   <td className="px-4 py-3">
@@ -222,7 +222,7 @@ export default function AdminBookingsPage() {
                   <td className="px-4 py-3">
                     <div>{row.vehicle_name}</div>
                     <div className="text-xs text-stone-500">
-                      Seats: {row.seat_numbers.join(", ")}
+                      {row.pax_count} Pax · Seats: {row.seat_numbers.join(", ")}
                     </div>
                   </td>
                   <td className="px-4 py-3 font-semibold">

@@ -1,10 +1,16 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
+from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field, StringConstraints
 
 from app.models import BookingStatus, ExperienceCode, SeatStatus, VehicleType
+
+IndianPhone = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=r"^[6-9]\d{9}$"),
+]
 
 
 class SeatMapItem(BaseModel):
@@ -46,8 +52,11 @@ class AvailabilityResponse(BaseModel):
 
 class BookingLockRequest(BaseModel):
     schedule_id: int
-    seat_numbers: list[str] = Field(min_length=1)
-    passenger_names: list[str] = Field(min_length=1)
+    guest_email: EmailStr
+    guest_phone: IndianPhone
+    guest_name: str | None = Field(default=None, max_length=150)
+    pax_count: int = Field(ge=1)
+    selected_seats: list[str] = Field(min_length=1)
     non_refundable_accepted: bool
 
 
@@ -60,6 +69,7 @@ class BookingSeatSummary(BaseModel):
 class BookingLockResponse(BaseModel):
     booking_id: int
     booking_ref: str
+    ticket_token: UUID
     razorpay_order_id: str
     razorpay_key_id: str
     amount_paise: int
@@ -67,6 +77,10 @@ class BookingLockResponse(BaseModel):
     trip_date: date
     experience_code: ExperienceCode
     experience_title: str
+    guest_name: str | None
+    guest_email: str
+    guest_phone: str
+    pax_count: int
     seat_count: int
     base_amount: Decimal
     gst_amount: Decimal
@@ -76,14 +90,19 @@ class BookingLockResponse(BaseModel):
     seats: list[BookingSeatSummary]
 
 
-class GuestBookingItem(BaseModel):
+class BookingLookupResponse(BaseModel):
     booking_id: int
     booking_ref: str
+    ticket_token: UUID
     trip_date: date
     experience_code: ExperienceCode
     experience_title: str
     vehicle_name: str
     registration_no: str
+    guest_name: str | None
+    guest_email: str
+    guest_phone: str
+    pax_count: int
     seat_count: int
     seat_numbers: list[str]
     base_amount: Decimal

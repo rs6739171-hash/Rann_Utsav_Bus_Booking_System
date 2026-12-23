@@ -9,9 +9,10 @@ from reportlab.pdfgen import canvas
 
 def generate_ticket_pdf(
     booking_ref: str,
-    guest_name: str,
+    guest_name: str | None,
+    guest_email: str,
     guest_phone: str,
-    room_number: str | None,
+    pax_count: int,
     experience_title: str,
     trip_date: str,
     reporting_time: str,
@@ -45,9 +46,10 @@ def generate_ticket_pdf(
     y -= 10 * mm
     c.setFont("Helvetica", 11)
     details = [
-        ("Guest Name", guest_name),
+        ("Guest Name", guest_name or "Guest"),
+        ("Email", guest_email),
         ("Phone", f"+91 {guest_phone}"),
-        ("Tent / Room No.", room_number or "N/A"),
+        ("Passengers (Pax)", str(pax_count)),
         ("Experience", experience_title),
         ("Trip Date", trip_date),
         ("Reporting / Departure", f"{reporting_time} / {departure_time}"),

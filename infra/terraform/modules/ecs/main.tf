@@ -212,8 +212,7 @@ resource "aws_ecs_task_definition" "backend" {
         { name = "JWT_SECRET_KEY", valueFrom = "${var.secret_arn}:JWT_SECRET_KEY::" },
         { name = "RAZORPAY_KEY_ID", valueFrom = "${var.secret_arn}:RAZORPAY_KEY_ID::" },
         { name = "RAZORPAY_KEY_SECRET", valueFrom = "${var.secret_arn}:RAZORPAY_KEY_SECRET::" },
-        { name = "RAZORPAY_WEBHOOK_SECRET", valueFrom = "${var.secret_arn}:RAZORPAY_WEBHOOK_SECRET::" },
-        { name = "SMS_API_KEY", valueFrom = "${var.secret_arn}:SMS_API_KEY::" }
+        { name = "RAZORPAY_WEBHOOK_SECRET", valueFrom = "${var.secret_arn}:RAZORPAY_WEBHOOK_SECRET::" }
       ]
       logConfiguration = {
         logDriver = "awslogs"

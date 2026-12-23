@@ -6,11 +6,8 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { SeatMap } from "@/components/SeatMap";
 import {
   type AvailabilityResponse,
-  downloadTicketPdf,
   getAvailability,
-  getGuestToken,
   lockSeats,
-  type PaymentVerifyResponse,
   verifyPayment,
 } from "@/lib/api";
 import {
@@ -46,18 +43,16 @@ function BookingFlow() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [paxCount, setPaxCount] = useState<number>(1);
   const [selectedScheduleId, setSelectedScheduleId] = useState<number | null>(
     null
   );
   const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
-  const [passengerNames, setPassengerNames] = useState<Record<string, string>>(
-    {}
-  );
+  const [guestEmail, setGuestEmail] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [guestName, setGuestName] = useState("");
   const [nonRefundableAccepted, setNonRefundableAccepted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [confirmed, setConfirmed] = useState<PaymentVerifyResponse | null>(
-    null
-  );
 
   const loadAvailability = useCallback(async () => {
     setLoading(true);
@@ -81,29 +76,45 @@ function BookingFlow() {
     loadAvailability();
   }, [loadAvailability]);
 
+  function handlePaxChange(nextPax: number) {
+    setPaxCount(nextPax);
+    setSelectedSeats((prev) => prev.slice(0, nextPax));
+  }
+
   function handleToggleSeat(scheduleId: number, seatNumber: string) {
+    setError(null);
     if (selectedScheduleId !== null && selectedScheduleId !== scheduleId) {
       setSelectedScheduleId(scheduleId);
       setSelectedSeats([seatNumber]);
       return;
     }
     setSelectedScheduleId(scheduleId);
-    setSelectedSeats((prev) =>
-      prev.includes(seatNumber)
-        ? prev.filter((s) => s !== seatNumber)
-        : [...prev, seatNumber]
-    );
+    setSelectedSeats((prev) => {
+      if (prev.includes(seatNumber)) {
+        return prev.filter((s) => s !== seatNumber);
+      }
+      if (prev.length >= paxCount) {
+        setError(
+          `You selected ${paxCount} pax. Deselect a seat or increase Number of Pax.`
+        );
+        return prev;
+      }
+      return [...prev, seatNumber];
+    });
   }
 
   async function handleProceedToPay() {
     setError(null);
-    if (!getGuestToken()) {
-      const redirect = `/book?date=${tripDate}&experience=${experienceCode}`;
-      router.push(`/login?redirect=${encodeURIComponent(redirect)}`);
+    if (!selectedScheduleId || selectedSeats.length !== paxCount) {
+      setError(`Please select exactly ${paxCount} seat(s) to match Number of Pax.`);
       return;
     }
-    if (!selectedScheduleId || selectedSeats.length === 0) {
-      setError("Please select at least one seat.");
+    if (!guestEmail.trim() || !guestEmail.includes("@")) {
+      setError("Please enter a valid Email ID.");
+      return;
+    }
+    if (!/^[6-9]\d{9}$/.test(guestPhone.trim())) {
+      setError("Please enter a valid 10-digit Indian phone number.");
       return;
     }
     if (!nonRefundableAccepted) {
@@ -113,18 +124,15 @@ function BookingFlow() {
       return;
     }
 
-    const names = selectedSeats.map((s) => (passengerNames[s] || "").trim());
-    if (names.some((n) => !n)) {
-      setError("Please enter a passenger name for each selected seat.");
-      return;
-    }
-
     setSubmitting(true);
     try {
       const lock = await lockSeats({
         schedule_id: selectedScheduleId,
-        seat_numbers: selectedSeats,
-        passenger_names: names,
+        guest_email: guestEmail.trim(),
+        guest_phone: guestPhone.trim(),
+        guest_name: guestName.trim() || undefined,
+        pax_count: paxCount,
+        selected_seats: selectedSeats,
         non_refundable_accepted: true,
       });
 
@@ -141,6 +149,11 @@ function BookingFlow() {
         name: "Lallooji & Sons — Vista Dome",
         description: `${lock.experience_title} (${lock.booking_ref})`,
         order_id: lock.razorpay_order_id,
+        prefill: {
+          name: guestName.trim() || undefined,
+          email: guestEmail.trim(),
+          contact: guestPhone.trim(),
+        },
         handler: async (response: {
           razorpay_order_id: string;
           razorpay_payment_id: string;
@@ -148,14 +161,17 @@ function BookingFlow() {
         }) => {
           try {
             const verified = await verifyPayment(response);
-            setConfirmed(verified);
+            const params = new URLSearchParams({
+              booking_ref: verified.booking_ref,
+              token: verified.ticket_token,
+            });
+            router.push(`/booking/confirmed?${params.toString()}`);
           } catch (verifyErr) {
             setError(
               verifyErr instanceof Error
                 ? verifyErr.message
                 : "Payment verification failed."
             );
-          } finally {
             setSubmitting(false);
           }
         },
@@ -173,44 +189,6 @@ function BookingFlow() {
     }
   }
 
-  if (confirmed) {
-    return (
-      <main className="mx-auto max-w-2xl px-4 py-14 sm:px-6">
-        <div className="rounded-2xl border border-emerald-200 bg-white p-8 text-center shadow-sm">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-xl font-bold text-emerald-700">
-            &#10003;
-          </div>
-          <p className="mt-4 text-xs font-semibold uppercase tracking-[0.22em] text-emerald-700">
-            Booking Confirmed
-          </p>
-          <h1 className="mt-2 text-2xl font-bold text-[#162033]">
-            Reference: {confirmed.booking_ref}
-          </h1>
-          <p className="mt-2 text-sm text-stone-600">
-            Your Vista Dome seats are confirmed. Please carry your PDF boarding
-            pass to the reporting point.
-          </p>
-          <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
-            <button
-              type="button"
-              onClick={() => downloadTicketPdf(confirmed.booking_ref)}
-              className="rounded-xl bg-[#b8502c] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#9c3f20]"
-            >
-              Download Ticket PDF
-            </button>
-            <button
-              type="button"
-              onClick={() => router.push("/my-bookings")}
-              className="rounded-xl border border-[#d7c4a9] px-5 py-3 text-sm font-semibold text-[#162033] transition hover:bg-[#fbf8f3]"
-            >
-              View My Bookings
-            </button>
-          </div>
-        </div>
-      </main>
-    );
-  }
-
   const basePerSeat = availability
     ? Number(availability.pricing.base_price)
     : 0;
@@ -218,15 +196,14 @@ function BookingFlow() {
   const totalPerSeat = availability
     ? Number(availability.pricing.total_per_seat)
     : 0;
-  const seatCount = selectedSeats.length;
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
       <Script src="https://checkout.razorpay.com/v1/checkout.js" />
 
       {/* Controls */}
-      <div className="mb-8 flex flex-col gap-4 rounded-2xl border border-[#e7d8c3] bg-white p-5 shadow-sm sm:flex-row sm:items-end sm:justify-between">
-        <div className="grid gap-4 sm:grid-cols-2">
+      <div className="mb-8 flex flex-col gap-4 rounded-2xl border border-[#e7d8c3] bg-white p-5 shadow-sm lg:flex-row lg:items-end lg:justify-between">
+        <div className="grid gap-4 sm:grid-cols-3">
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-stone-500">
               Experience
@@ -258,6 +235,23 @@ function BookingFlow() {
               onChange={(e) => setTripDate(e.target.value)}
               className="mt-1.5 w-full rounded-xl border border-[#d7c4a9] bg-[#fbf8f3] px-3.5 py-2.5 text-sm font-medium text-[#162033] outline-none focus:border-[#b8502c]"
             />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-stone-500">
+              Number of Pax
+            </label>
+            <select
+              value={paxCount}
+              onChange={(e) => handlePaxChange(Number(e.target.value))}
+              className="mt-1.5 w-full rounded-xl border border-[#d7c4a9] bg-[#fbf8f3] px-3.5 py-2.5 text-sm font-medium text-[#162033] outline-none focus:border-[#b8502c]"
+            >
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+                <option key={n} value={n}>
+                  {n} {n === 1 ? "Passenger" : "Passengers"}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 
@@ -312,22 +306,27 @@ function BookingFlow() {
         <div className="grid gap-8 lg:grid-cols-3">
           {/* Seat Maps */}
           <div className="space-y-6 lg:col-span-2">
-            <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-stone-600">
-              <span className="flex items-center gap-1.5">
-                <span className="h-3.5 w-3.5 rounded border border-[#d7c4a9] bg-white" />
-                Available
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="h-3.5 w-3.5 rounded bg-[#b8502c]" />
-                Selected
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="h-3.5 w-3.5 rounded border border-amber-300 bg-amber-100" />
-                Locked
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="h-3.5 w-3.5 rounded border border-stone-300 bg-stone-200" />
-                Booked
+            <div className="flex flex-wrap items-center justify-between gap-4 text-xs font-medium text-stone-600">
+              <div className="flex flex-wrap items-center gap-4">
+                <span className="flex items-center gap-1.5">
+                  <span className="h-3.5 w-3.5 rounded border border-[#d7c4a9] bg-white" />
+                  Available
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-3.5 w-3.5 rounded bg-[#b8502c]" />
+                  Selected
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-3.5 w-3.5 rounded border border-amber-300 bg-amber-100" />
+                  Locked
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-3.5 w-3.5 rounded border border-stone-300 bg-stone-200" />
+                  Booked
+                </span>
+              </div>
+              <span className="font-semibold text-[#162033]">
+                Selected {selectedSeats.length} / {paxCount} seats
               </span>
             </div>
 
@@ -366,89 +365,120 @@ function BookingFlow() {
             ))}
           </div>
 
-          {/* Checkout Summary */}
+          {/* Direct Guest Checkout Summary */}
           <aside className="h-fit rounded-2xl border border-[#e7d8c3] bg-white p-6 shadow-sm">
             <h2 className="text-lg font-bold text-[#162033]">
-              Booking Summary
+              Direct Checkout
             </h2>
             <p className="mt-1 text-xs text-stone-500">
               {availability?.experience_title} &middot; {tripDate}
             </p>
 
-            {seatCount === 0 ? (
-              <p className="mt-6 rounded-xl bg-[#fbf8f3] p-4 text-sm text-stone-600">
-                Select one or more available seats from the vehicle map to
-                continue.
-              </p>
-            ) : (
-              <div className="mt-5 space-y-4">
-                <div className="space-y-2.5">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-stone-500">
-                    Passenger Details
-                  </p>
-                  {selectedSeats.map((seatNo) => (
-                    <div key={seatNo} className="flex items-center gap-2">
-                      <span className="flex h-8 w-10 shrink-0 items-center justify-center rounded-lg bg-[#f4ece0] text-xs font-bold text-[#162033]">
-                        {seatNo}
-                      </span>
-                      <input
-                        type="text"
-                        placeholder={`Passenger name for seat ${seatNo}`}
-                        value={passengerNames[seatNo] || ""}
-                        onChange={(e) =>
-                          setPassengerNames((prev) => ({
-                            ...prev,
-                            [seatNo]: e.target.value,
-                          }))
-                        }
-                        className="w-full rounded-lg border border-[#d7c4a9] px-3 py-1.5 text-sm outline-none focus:border-[#b8502c]"
-                      />
-                    </div>
-                  ))}
-                </div>
+            <div className="mt-5 space-y-4">
+              <div className="space-y-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-stone-500">
+                  Contact Details (No Login Required)
+                </p>
 
-                <div className="space-y-1.5 border-t border-[#e7d8c3] pt-4 text-sm">
-                  <div className="flex justify-between text-stone-600">
-                    <span>
-                      Base Fare ({seatCount} &times; &#8377;{basePerSeat})
-                    </span>
-                    <span>&#8377;{(basePerSeat * seatCount).toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between text-stone-600">
-                    <span>GST (5%)</span>
-                    <span>&#8377;{(gstPerSeat * seatCount).toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between border-t border-dashed border-[#e7d8c3] pt-2 text-base font-bold text-[#162033]">
-                    <span>Total Payable</span>
-                    <span>&#8377;{(totalPerSeat * seatCount).toFixed(2)}</span>
-                  </div>
-                </div>
-
-                <label className="flex items-start gap-2.5 rounded-xl bg-[#fbf8f3] p-3 text-xs text-stone-700">
+                <div>
+                  <label className="block text-xs font-medium text-stone-600">
+                    Email ID *
+                  </label>
                   <input
-                    type="checkbox"
-                    checked={nonRefundableAccepted}
-                    onChange={(e) => setNonRefundableAccepted(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-[#b8502c]"
+                    type="email"
+                    required
+                    value={guestEmail}
+                    onChange={(e) => setGuestEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="mt-1 w-full rounded-lg border border-[#d7c4a9] px-3 py-2 text-sm outline-none focus:border-[#b8502c]"
                   />
-                  <span>
-                    I understand this booking cannot be cancelled or refunded
-                    once confirmed.
-                  </span>
-                </label>
+                </div>
 
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={handleProceedToPay}
-                  className="w-full rounded-xl bg-[#b8502c] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#9c3f20] disabled:opacity-60"
-                >
-                  {submitting
-                    ? "Locking Seats & Opening Checkout..."
-                    : "Lock Seats & Pay with Razorpay"}
-                </button>
+                <div>
+                  <label className="block text-xs font-medium text-stone-600">
+                    10-Digit Phone Number *
+                  </label>
+                  <div className="mt-1 flex items-center rounded-lg border border-[#d7c4a9] focus-within:border-[#b8502c]">
+                    <span className="border-r border-[#e7d8c3] bg-[#fbf8f3] px-2.5 py-2 text-xs font-medium text-stone-600">
+                      +91
+                    </span>
+                    <input
+                      type="tel"
+                      required
+                      maxLength={10}
+                      value={guestPhone}
+                      onChange={(e) =>
+                        setGuestPhone(e.target.value.replace(/\D/g, ""))
+                      }
+                      placeholder="9876543210"
+                      className="w-full rounded-r-lg px-3 py-2 text-sm outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-stone-600">
+                    Full Name (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={guestName}
+                    onChange={(e) => setGuestName(e.target.value)}
+                    placeholder="e.g. Aarav Patel"
+                    className="mt-1 w-full rounded-lg border border-[#d7c4a9] px-3 py-2 text-sm outline-none focus:border-[#b8502c]"
+                  />
+                </div>
               </div>
-            )}
+
+              <div className="space-y-1.5 border-t border-[#e7d8c3] pt-4 text-sm">
+                <div className="flex justify-between text-stone-600">
+                  <span>
+                    Selected Seats ({selectedSeats.length} / {paxCount})
+                  </span>
+                  <span className="font-medium text-[#162033]">
+                    {selectedSeats.length > 0 ? selectedSeats.join(", ") : "—"}
+                  </span>
+                </div>
+                <div className="flex justify-between text-stone-600">
+                  <span>
+                    Base Fare ({paxCount} &times; &#8377;{basePerSeat})
+                  </span>
+                  <span>&#8377;{(basePerSeat * paxCount).toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between text-stone-600">
+                  <span>GST (5%)</span>
+                  <span>&#8377;{(gstPerSeat * paxCount).toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between border-t border-dashed border-[#e7d8c3] pt-2 text-base font-bold text-[#162033]">
+                  <span>Total Payable</span>
+                  <span>&#8377;{(totalPerSeat * paxCount).toFixed(2)}</span>
+                </div>
+              </div>
+
+              <label className="flex items-start gap-2.5 rounded-xl bg-[#fbf8f3] p-3 text-xs text-stone-700">
+                <input
+                  type="checkbox"
+                  checked={nonRefundableAccepted}
+                  onChange={(e) => setNonRefundableAccepted(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-[#b8502c]"
+                />
+                <span>
+                  I understand this booking cannot be cancelled or refunded once
+                  confirmed.
+                </span>
+              </label>
+
+              <button
+                type="button"
+                disabled={submitting || selectedSeats.length !== paxCount}
+                onClick={handleProceedToPay}
+                className="w-full rounded-xl bg-[#b8502c] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#9c3f20] disabled:opacity-60"
+              >
+                {submitting
+                  ? "Locking Seats & Opening Checkout..."
+                  : "Lock Seats & Pay with Razorpay"}
+              </button>
+            </div>
           </aside>
         </div>
       )}

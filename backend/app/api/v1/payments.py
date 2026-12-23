@@ -5,8 +5,6 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.security import get_current_guest
-from app.models import Guest
 from app.schemas.payment import PaymentVerifyRequest, PaymentVerifyResponse
 from app.services import razorpay_service
 
@@ -17,9 +15,8 @@ router = APIRouter(tags=["payments"])
 async def verify_payment_endpoint(
     payload: PaymentVerifyRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_guest: Annotated[Guest, Depends(get_current_guest)],
 ) -> PaymentVerifyResponse:
-    """Verify Razorpay checkout signature and confirm the guest's booking."""
+    """Publicly verify Razorpay checkout signature and confirm the booking."""
     is_valid = razorpay_service.verify_razorpay_signature(
         razorpay_order_id=payload.razorpay_order_id,
         razorpay_payment_id=payload.razorpay_payment_id,
@@ -36,12 +33,12 @@ async def verify_payment_endpoint(
         razorpay_order_id=payload.razorpay_order_id,
         razorpay_payment_id=payload.razorpay_payment_id,
         razorpay_signature=payload.razorpay_signature,
-        guest_id=current_guest.id,
     )
     return PaymentVerifyResponse(
         status="verified",
         booking_id=booking.id,
         booking_ref=booking.booking_ref,
+        ticket_token=booking.ticket_token,
         booking_status=booking.status,
         payment_status=payment.status,
     )

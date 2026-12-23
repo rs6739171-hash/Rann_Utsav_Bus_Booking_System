@@ -20,8 +20,6 @@ class Settings(BaseSettings):
     RAZORPAY_KEY_SECRET: str
     RAZORPAY_WEBHOOK_SECRET: str
 
-    SMS_API_KEY: str
-
     AWS_REGION: str = "ap-south-1"
     S3_BUCKET: str
 

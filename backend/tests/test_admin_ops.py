@@ -1,3 +1,4 @@
+import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
@@ -16,7 +17,6 @@ from app.models import (
     BookingStatus,
     Experience,
     ExperienceCode,
-    Guest,
     Payment,
     PaymentStatus,
     Refund,
@@ -61,17 +61,6 @@ class AdminOpsFakeDB:
                 is_active=True,
             )
         ]
-        self.guests: list[Guest] = [
-            Guest(
-                id=1,
-                full_name="Aarav Patel",
-                email="aarav@example.com",
-                phone="9876543210",
-                room_number="T-105",
-                is_verified=True,
-                created_at=datetime.now(UTC),
-            )
-        ]
         self.experiences: list[Experience] = [
             Experience(
                 id=1,
@@ -109,9 +98,12 @@ class AdminOpsFakeDB:
             Booking(
                 id=50,
                 booking_ref="LJS-20261223-1111",
-                guest_id=1,
+                guest_name="Aarav Patel",
+                guest_email="aarav@example.com",
+                guest_phone="9876543210",
+                pax_count=2,
+                ticket_token=uuid.uuid4(),
                 schedule_id=10,
-                room_number_snapshot="T-105",
                 seat_count=2,
                 base_amount=Decimal("4000.00"),
                 gst_amount=Decimal("200.00"),
@@ -147,11 +139,10 @@ class AdminOpsFakeDB:
             aid = next((v for v in params.values() if isinstance(v, int)), None)
             return _Result([a for a in self.admins if a.id == aid and a.is_active])
 
-        if "FROM bookings JOIN guests" in sql:
+        if "FROM bookings JOIN trip_schedules" in sql:
             rows = [
                 (
                     b,
-                    self.guests[0],
                     self.schedules[0],
                     self.experiences[0],
                     self.vehicles[0],

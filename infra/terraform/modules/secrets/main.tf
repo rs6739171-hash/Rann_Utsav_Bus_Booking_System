@@ -13,7 +13,6 @@ resource "aws_secretsmanager_secret_version" "app" {
     RAZORPAY_KEY_ID         = "CHANGE_ME_IN_SECRETS_MANAGER"
     RAZORPAY_KEY_SECRET     = "CHANGE_ME_IN_SECRETS_MANAGER"
     RAZORPAY_WEBHOOK_SECRET = "CHANGE_ME_IN_SECRETS_MANAGER"
-    SMS_API_KEY             = "CHANGE_ME_IN_SECRETS_MANAGER"
   })
 
   lifecycle {

@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
@@ -9,13 +10,11 @@ from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.security import create_access_token
 from app.main import app
 from app.models import (
     Booking,
     BookingSeat,
     BookingStatus,
-    Guest,
     Payment,
     PaymentStatus,
     SeatStatus,
@@ -45,17 +44,6 @@ class PaymentFakeDB:
     """In-memory async SQLAlchemy session double for payment, webhook, and expiry tests."""
 
     def __init__(self) -> None:
-        self.guests: list[Guest] = [
-            Guest(
-                id=1,
-                full_name="Aarav Patel",
-                email="aarav@example.com",
-                phone="9876543210",
-                room_number="T-101",
-                is_verified=True,
-                created_at=datetime.now(UTC),
-            )
-        ]
         self.vehicles: list[Vehicle] = [
             Vehicle(
                 id=1,
@@ -85,10 +73,6 @@ class PaymentFakeDB:
         sql = str(stmt)
         where_clause = sql.split("WHERE", 1)[1] if "WHERE" in sql else ""
         params = stmt.compile().params  # type: ignore[attr-defined]
-
-        if "FROM guests" in sql:
-            gid = next(iter(params.values()))
-            return _Result([g for g in self.guests if g.id == gid])
 
         if "FROM payments" in sql:
             oid = next(iter(params.values()))
@@ -140,13 +124,17 @@ class PaymentFakeDB:
 
 
 @pytest.fixture()
-def payment_env() -> tuple[PaymentFakeDB, dict[str, str]]:
+def payment_env() -> PaymentFakeDB:
     fake_db = PaymentFakeDB()
     fake_db.bookings.append(
         Booking(
             id=50,
             booking_ref="LJS-20261225-ABCD",
-            guest_id=1,
+            guest_name="Aarav Patel",
+            guest_email="aarav@example.com",
+            guest_phone="9876543210",
+            pax_count=2,
+            ticket_token=uuid.uuid4(),
             schedule_id=10,
             seat_count=2,
             base_amount=Decimal("4000.00"),
@@ -189,9 +177,7 @@ def payment_env() -> tuple[PaymentFakeDB, dict[str, str]]:
         yield fake_db
 
     app.dependency_overrides[get_db] = override_db
-    token = create_access_token(subject="1", role="GUEST")
-    headers = {"Authorization": f"Bearer {token}"}
-    yield fake_db, headers
+    yield fake_db
     app.dependency_overrides.clear()
 
 
@@ -206,15 +192,14 @@ def _sign_webhook(raw_body: bytes) -> str:
 
 
 def test_payment_verify_idempotent_and_sold_out_flip(
-    payment_env: tuple[PaymentFakeDB, dict[str, str]],
+    payment_env: PaymentFakeDB,
 ) -> None:
-    fake_db, headers = payment_env
+    fake_db = payment_env
     sig = _sign_checkout("order_abc123", "pay_xyz789")
 
     with TestClient(app) as client:
         bad = client.post(
             "/api/v1/payments/verify",
-            headers=headers,
             json={
                 "razorpay_order_id": "order_abc123",
                 "razorpay_payment_id": "pay_xyz789",
@@ -225,7 +210,6 @@ def test_payment_verify_idempotent_and_sold_out_flip(
 
         ok = client.post(
             "/api/v1/payments/verify",
-            headers=headers,
             json={
                 "razorpay_order_id": "order_abc123",
                 "razorpay_payment_id": "pay_xyz789",
@@ -235,6 +219,7 @@ def test_payment_verify_idempotent_and_sold_out_flip(
         assert ok.status_code == 200
         assert ok.json()["booking_status"] == BookingStatus.CONFIRMED.value
         assert ok.json()["payment_status"] == PaymentStatus.CAPTURED.value
+        assert ok.json()["ticket_token"] == str(fake_db.bookings[0].ticket_token)
         assert fake_db.schedules[0].booked_count == 2
         assert fake_db.schedules[0].status == TripStatus.SOLD_OUT
         assert all(s.status == SeatStatus.CONFIRMED for s in fake_db.booking_seats)
@@ -242,7 +227,6 @@ def test_payment_verify_idempotent_and_sold_out_flip(
         # Idempotent second call does not double-increment booked_count
         again = client.post(
             "/api/v1/payments/verify",
-            headers=headers,
             json={
                 "razorpay_order_id": "order_abc123",
                 "razorpay_payment_id": "pay_xyz789",
@@ -254,9 +238,9 @@ def test_payment_verify_idempotent_and_sold_out_flip(
 
 
 def test_webhook_captured_and_failed(
-    payment_env: tuple[PaymentFakeDB, dict[str, str]],
+    payment_env: PaymentFakeDB,
 ) -> None:
-    fake_db, _ = payment_env
+    fake_db = payment_env
 
     failed_payload = json.dumps(
         {
@@ -300,7 +284,10 @@ async def test_release_expired_locks_worker() -> None:
             Booking(
                 id=101,
                 booking_ref="LJS-EXPIRED-0001",
-                guest_id=1,
+                guest_email="a@example.com",
+                guest_phone="9876543210",
+                pax_count=1,
+                ticket_token=uuid.uuid4(),
                 schedule_id=10,
                 seat_count=1,
                 base_amount=Decimal("2000.00"),
@@ -313,7 +300,10 @@ async def test_release_expired_locks_worker() -> None:
             Booking(
                 id=102,
                 booking_ref="LJS-ACTIVE-0002",
-                guest_id=1,
+                guest_email="b@example.com",
+                guest_phone="9876543211",
+                pax_count=1,
+                ticket_token=uuid.uuid4(),
                 schedule_id=10,
                 seat_count=1,
                 base_amount=Decimal("2000.00"),

@@ -45,9 +45,10 @@ class AdminBookingRow(BaseModel):
     vehicle_id: int
     vehicle_name: str
     registration_no: str
-    guest_name: str
+    guest_name: str | None
+    guest_email: str
     guest_phone: str
-    room_number: str | None
+    pax_count: int
     seat_count: int
     seat_numbers: list[str]
     total_amount: Decimal
