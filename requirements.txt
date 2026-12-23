@@ -1,0 +1,38 @@
+# --- Core Web Framework ---
+fastapi[standard]>=0.168.0,<1.0.0
+uvicorn[standard]>=0.34.0,<1.0.0
+gunicorn>=23.0.0,<24.0.0
+pydantic>=2.10.0,<3.0.0
+pydantic-settings>=2.7.0,<3.0.0
+python-multipart>=0.0.20
+
+# --- Database & Migrations (Async PostgreSQL) ---
+sqlalchemy[asyncio]>=2.1.0,<3.0.0
+asyncpg>=0.30.0,<1.0.0
+psycopg[binary]>=3.2.0,<4.0.0
+alembic>=1.14.0,<2.0.0
+
+# --- Cache, Seat Locks & Background Jobs ---
+redis>=5.2.0,<6.0.0
+apscheduler>=3.11.0,<4.0.0
+
+# --- Auth & Security ---
+pyjwt>=2.10.0,<3.0.0
+pwdlib[argon2]>=0.2.1
+passlib[bcrypt]>=1.7.4
+cryptography>=44.0.0
+
+# --- Payments, HTTP & Notifications ---
+razorpay>=2.0.2,<3.0.0
+httpx>=0.28.0,<1.0.0
+boto3>=1.36.0,<2.0.0
+
+# --- Reports, Excel & PDF Invoices/Manifests ---
+openpyxl>=3.1.5,<4.0.0
+reportlab>=4.2.5,<5.0.0
+qrcode[pil]>=8.0
+
+# --- Testing & Code Quality ---
+pytest>=8.3.0,<9.0.0
+pytest-asyncio>=0.25.0,<1.0.0
+ruff>=0.9.0
