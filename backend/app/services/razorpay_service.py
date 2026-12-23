@@ -1,10 +1,12 @@
 import hashlib
 import hmac
+import secrets
 from decimal import Decimal
 from typing import Any
 
 import razorpay
 from fastapi import HTTPException, status
+from razorpay.errors import BadRequestError, GatewayError, ServerError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,12 +35,22 @@ def to_paise(amount_inr: Decimal) -> int:
     return int((amount_inr * Decimal(100)).quantize(Decimal(1)))
 
 
+def _is_demo_razorpay_mode() -> bool:
+    settings = get_settings()
+    return settings.APP_ENV.lower() != "production" and (
+        settings.RAZORPAY_KEY_ID.startswith("CHANGE_ME")
+        or settings.RAZORPAY_KEY_ID.startswith("rzp_test_replace")
+    )
+
+
 def verify_razorpay_signature(
     razorpay_order_id: str,
     razorpay_payment_id: str,
     razorpay_signature: str,
 ) -> bool:
     """Verify Razorpay checkout payment signature using HMAC-SHA256."""
+    if _is_demo_razorpay_mode() and razorpay_order_id.startswith("order_demo_"):
+        return razorpay_signature == "demo_signature"
     settings = get_settings()
     message = f"{razorpay_order_id}|{razorpay_payment_id}".encode()
     expected = hmac.new(
@@ -66,22 +78,40 @@ async def create_order_for_booking(
 ) -> tuple[Payment, int]:
     """Create a Razorpay Order in paise and persist a CREATED payment row."""
     amount_paise = to_paise(booking.total_amount)
-    client = get_razorpay_client()
-    order = client.order.create(
-        {
-            "amount": amount_paise,
-            "currency": "INR",
-            "receipt": booking.booking_ref,
-            "notes": {
-                "booking_id": str(booking.id),
-                "booking_ref": booking.booking_ref,
-            },
-        }
-    )
+    if _is_demo_razorpay_mode():
+        order_id = f"order_demo_{secrets.token_hex(6)}"
+    else:
+        client = get_razorpay_client()
+        try:
+            order = client.order.create(
+                {
+                    "amount": amount_paise,
+                    "currency": "INR",
+                    "receipt": booking.booking_ref,
+                    "notes": {
+                        "booking_id": str(booking.id),
+                        "booking_ref": booking.booking_ref,
+                    },
+                }
+            )
+            order_id = order["id"]
+        except (BadRequestError, GatewayError, ServerError) as exc:
+            booking.status = BookingStatus.EXPIRED
+            seat_rows = (
+                await db.execute(select(BookingSeat).where(BookingSeat.booking_id == booking.id))
+            ).scalars().all()
+            for seat in seat_rows:
+                if seat.status == SeatStatus.LOCKED:
+                    seat.status = SeatStatus.RELEASED
+            await db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"Razorpay order creation failed: {exc}",
+            ) from exc
 
     payment = Payment(
         booking_id=booking.id,
-        razorpay_order_id=order["id"],
+        razorpay_order_id=order_id,
         amount=booking.total_amount,
         status=PaymentStatus.CREATED,
     )

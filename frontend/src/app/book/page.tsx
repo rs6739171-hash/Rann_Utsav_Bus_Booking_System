@@ -147,6 +147,20 @@ function BookingFlow() {
         non_refundable_accepted: true,
       });
 
+      if (lock.razorpay_order_id.startsWith("order_demo_")) {
+        const verified = await verifyPayment({
+          razorpay_order_id: lock.razorpay_order_id,
+          razorpay_payment_id: `pay_demo_${Date.now()}`,
+          razorpay_signature: "demo_signature",
+        });
+        const params = new URLSearchParams({
+          booking_ref: verified.booking_ref,
+          token: verified.ticket_token,
+        });
+        router.push(`/booking/confirmed?${params.toString()}`);
+        return;
+      }
+
       if (!window.Razorpay) {
         throw new Error(
           "Razorpay Checkout failed to load. Please refresh and try again."
