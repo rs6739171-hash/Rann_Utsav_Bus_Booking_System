@@ -45,7 +45,8 @@ class AdminBookingRow(BaseModel):
     vehicle_id: int
     vehicle_name: str
     registration_no: str
-    guest_name: str | None
+    guest_name: str
+    guest_age: int
     guest_email: str
     guest_phone: str
     pax_count: int

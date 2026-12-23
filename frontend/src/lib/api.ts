@@ -54,7 +54,8 @@ export interface BookingLockResponse {
   trip_date: string;
   experience_code: ExperienceCode;
   experience_title: string;
-  guest_name: string | null;
+  guest_name: string;
+  guest_age: number;
   guest_email: string;
   guest_phone: string;
   pax_count: number;
@@ -84,7 +85,8 @@ export interface BookingLookupResponse {
   experience_title: string;
   vehicle_name: string;
   registration_no: string;
-  guest_name: string | null;
+  guest_name: string;
+  guest_age: number;
   guest_email: string;
   guest_phone: string;
   pax_count: number;
@@ -138,7 +140,8 @@ export async function lockSeats(payload: {
   schedule_id: number;
   guest_email: string;
   guest_phone: string;
-  guest_name?: string;
+  guest_name: string;
+  guest_age: number;
   pax_count: number;
   selected_seats: string[];
   non_refundable_accepted: boolean;

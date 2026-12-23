@@ -209,8 +209,8 @@ export default function AdminBookingsPage() {
                       {row.guest_email}
                     </div>
                     <div className="text-xs text-stone-500">
-                      +91 {row.guest_phone}
-                      {row.guest_name ? ` · ${row.guest_name}` : ""}
+                      +91 {row.guest_phone} &middot; {row.guest_name} (Age{" "}
+                      {row.guest_age})
                     </div>
                   </td>
                   <td className="px-4 py-3">

@@ -99,6 +99,7 @@ class AdminOpsFakeDB:
                 id=50,
                 booking_ref="LJS-20261223-1111",
                 guest_name="Aarav Patel",
+                guest_age=28,
                 guest_email="aarav@example.com",
                 guest_phone="9876543210",
                 pax_count=2,

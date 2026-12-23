@@ -108,6 +108,7 @@ async def lookup_booking_endpoint(
         vehicle_name=vehicle.name,
         registration_no=vehicle.registration_no,
         guest_name=booking.guest_name,
+        guest_age=booking.guest_age,
         guest_email=booking.guest_email,
         guest_phone=booking.guest_phone,
         pax_count=booking.pax_count,
@@ -172,6 +173,7 @@ async def download_ticket_pdf_endpoint(
     pdf_bytes = generate_ticket_pdf(
         booking_ref=booking.booking_ref,
         guest_name=booking.guest_name,
+        guest_age=booking.guest_age,
         guest_email=booking.guest_email,
         guest_phone=booking.guest_phone,
         pax_count=booking.pax_count,

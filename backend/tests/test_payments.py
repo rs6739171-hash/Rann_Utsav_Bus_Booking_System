@@ -131,6 +131,7 @@ def payment_env() -> PaymentFakeDB:
             id=50,
             booking_ref="LJS-20261225-ABCD",
             guest_name="Aarav Patel",
+            guest_age=28,
             guest_email="aarav@example.com",
             guest_phone="9876543210",
             pax_count=2,
@@ -284,6 +285,8 @@ async def test_release_expired_locks_worker() -> None:
             Booking(
                 id=101,
                 booking_ref="LJS-EXPIRED-0001",
+                guest_name="Guest One",
+                guest_age=25,
                 guest_email="a@example.com",
                 guest_phone="9876543210",
                 pax_count=1,
@@ -300,6 +303,8 @@ async def test_release_expired_locks_worker() -> None:
             Booking(
                 id=102,
                 booking_ref="LJS-ACTIVE-0002",
+                guest_name="Guest Two",
+                guest_age=30,
                 guest_email="b@example.com",
                 guest_phone="9876543211",
                 pax_count=1,

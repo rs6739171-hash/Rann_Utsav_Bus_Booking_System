@@ -209,7 +209,12 @@ async def lock_seats(
             detail="Number of selected_seats must equal pax_count.",
         )
 
-    guest_name = payload.guest_name.strip() if payload.guest_name else None
+    guest_name = payload.guest_name.strip()
+    if not guest_name:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="guest_name is required.",
+        )
     guest_email = str(payload.guest_email).strip().lower()
     guest_phone = payload.guest_phone.strip()
 
@@ -287,6 +292,7 @@ async def lock_seats(
     booking = Booking(
         booking_ref=_generate_booking_ref(schedule.trip_date),
         guest_name=guest_name,
+        guest_age=payload.guest_age,
         guest_email=guest_email,
         guest_phone=guest_phone,
         pax_count=payload.pax_count,
@@ -340,6 +346,7 @@ async def lock_seats(
         experience_code=experience.code,
         experience_title=experience.title,
         guest_name=booking.guest_name,
+        guest_age=booking.guest_age,
         guest_email=booking.guest_email,
         guest_phone=booking.guest_phone,
         pax_count=booking.pax_count,

@@ -54,7 +54,8 @@ class BookingLockRequest(BaseModel):
     schedule_id: int
     guest_email: EmailStr
     guest_phone: IndianPhone
-    guest_name: str | None = Field(default=None, max_length=150)
+    guest_name: str = Field(min_length=1, max_length=150)
+    guest_age: int = Field(ge=1, le=120)
     pax_count: int = Field(ge=1)
     selected_seats: list[str] = Field(min_length=1)
     non_refundable_accepted: bool
@@ -77,7 +78,8 @@ class BookingLockResponse(BaseModel):
     trip_date: date
     experience_code: ExperienceCode
     experience_title: str
-    guest_name: str | None
+    guest_name: str
+    guest_age: int
     guest_email: str
     guest_phone: str
     pax_count: int
@@ -99,7 +101,8 @@ class BookingLookupResponse(BaseModel):
     experience_title: str
     vehicle_name: str
     registration_no: str
-    guest_name: str | None
+    guest_name: str
+    guest_age: int
     guest_email: str
     guest_phone: str
     pax_count: int

@@ -171,7 +171,8 @@ class Booking(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     booking_ref: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
-    guest_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    guest_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    guest_age: Mapped[int] = mapped_column(Integer, nullable=False)
     guest_email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     guest_phone: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
     pax_count: Mapped[int] = mapped_column(

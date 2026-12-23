@@ -59,7 +59,8 @@ export interface AdminBookingRow {
   vehicle_id: number;
   vehicle_name: string;
   registration_no: string;
-  guest_name: string | null;
+  guest_name: string;
+  guest_age: number;
   guest_email: string;
   guest_phone: string;
   pax_count: number;

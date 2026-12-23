@@ -51,6 +51,7 @@ function BookingFlow() {
   const [guestEmail, setGuestEmail] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
   const [guestName, setGuestName] = useState("");
+  const [guestAge, setGuestAge] = useState("");
   const [nonRefundableAccepted, setNonRefundableAccepted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -109,6 +110,15 @@ function BookingFlow() {
       setError(`Please select exactly ${paxCount} seat(s) to match Number of Pax.`);
       return;
     }
+    if (!guestName.trim()) {
+      setError("Please enter your Full Name.");
+      return;
+    }
+    const parsedAge = Number(guestAge);
+    if (!Number.isInteger(parsedAge) || parsedAge < 1 || parsedAge > 120) {
+      setError("Please enter a valid Age (1 to 120).");
+      return;
+    }
     if (!guestEmail.trim() || !guestEmail.includes("@")) {
       setError("Please enter a valid Email ID.");
       return;
@@ -130,7 +140,8 @@ function BookingFlow() {
         schedule_id: selectedScheduleId,
         guest_email: guestEmail.trim(),
         guest_phone: guestPhone.trim(),
-        guest_name: guestName.trim() || undefined,
+        guest_name: guestName.trim(),
+        guest_age: parsedAge,
         pax_count: paxCount,
         selected_seats: selectedSeats,
         non_refundable_accepted: true,
@@ -416,17 +427,35 @@ function BookingFlow() {
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-stone-600">
-                    Full Name (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={guestName}
-                    onChange={(e) => setGuestName(e.target.value)}
-                    placeholder="e.g. Aarav Patel"
-                    className="mt-1 w-full rounded-lg border border-[#d7c4a9] px-3 py-2 text-sm outline-none focus:border-[#b8502c]"
-                  />
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="col-span-2">
+                    <label className="block text-xs font-medium text-stone-600">
+                      Full Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={guestName}
+                      onChange={(e) => setGuestName(e.target.value)}
+                      placeholder="e.g. Aarav Patel"
+                      className="mt-1 w-full rounded-lg border border-[#d7c4a9] px-3 py-2 text-sm outline-none focus:border-[#b8502c]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-stone-600">
+                      Age *
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min={1}
+                      max={120}
+                      value={guestAge}
+                      onChange={(e) => setGuestAge(e.target.value)}
+                      placeholder="28"
+                      className="mt-1 w-full rounded-lg border border-[#d7c4a9] px-3 py-2 text-sm outline-none focus:border-[#b8502c]"
+                    />
+                  </div>
                 </div>
               </div>
 

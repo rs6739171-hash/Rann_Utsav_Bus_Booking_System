@@ -128,6 +128,10 @@ export default function FindTicketPage() {
                 {booking.total_amount}
               </p>
               <p>
+                <span className="font-semibold">Guest:</span>{" "}
+                {booking.guest_name} (Age {booking.guest_age})
+              </p>
+              <p>
                 <span className="font-semibold">Email:</span>{" "}
                 {booking.guest_email}
               </p>
