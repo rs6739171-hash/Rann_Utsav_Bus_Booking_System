@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "backend/**"
+      - "!backend/**/*.md"
       - ".github/workflows/deploy-backend.yml"
 
 permissions:

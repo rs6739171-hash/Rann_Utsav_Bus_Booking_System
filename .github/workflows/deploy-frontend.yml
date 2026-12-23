@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "frontend/**"
+      - "!frontend/**/*.md"
       - ".github/workflows/deploy-frontend.yml"
 
 permissions:

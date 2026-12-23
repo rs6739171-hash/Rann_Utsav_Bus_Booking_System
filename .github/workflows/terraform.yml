@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths:
       - "infra/terraform/**"
+      - "!infra/terraform/**/*.md"
   push:
     branches: [main]
     paths:
       - "infra/terraform/**"
+      - "!infra/terraform/**/*.md"
 
 permissions:
   contents: read
