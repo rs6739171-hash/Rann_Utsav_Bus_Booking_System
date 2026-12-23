@@ -452,3 +452,24 @@ def test_lock_seats_validation_conflict_and_success(
             },
         )
         assert conflict.status_code == 409
+
+
+def test_generate_ticket_pdf_produces_valid_pdf() -> None:
+    from app.services.ticket_service import generate_ticket_pdf
+
+    pdf_bytes = generate_ticket_pdf(
+        booking_ref="LJS-20261225-ABCD",
+        guest_name="Aarav Patel",
+        guest_phone="9876543210",
+        room_number="T-105",
+        experience_title="Dholavira Morning",
+        trip_date="2026-12-25",
+        reporting_time="09:30",
+        departure_time="10:00",
+        vehicle_name="Vista Dome Bus 1",
+        registration_no="GJ18ZT5255",
+        seats=["1", "2"],
+        total_amount="4200.00",
+    )
+    assert pdf_bytes.startswith(b"%PDF")
+    assert len(pdf_bytes) > 1000

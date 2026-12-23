@@ -1,1 +1,17 @@
 @import "tailwindcss";
+
+:root {
+  --sand-50: #fbf8f3;
+  --sand-100: #f4ece0;
+  --sand-200: #e7d8c3;
+  --terracotta-500: #b8502c;
+  --terracotta-600: #9c3f20;
+  --indigo-900: #162033;
+  --indigo-950: #0d1523;
+  --gold-500: #c89b3c;
+}
+
+body {
+  background-color: var(--sand-50);
+  color: var(--indigo-950);
+}

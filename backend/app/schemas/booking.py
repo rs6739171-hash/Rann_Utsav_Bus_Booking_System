@@ -74,3 +74,20 @@ class BookingLockResponse(BaseModel):
     status: BookingStatus
     lock_expires_at: datetime
     seats: list[BookingSeatSummary]
+
+
+class GuestBookingItem(BaseModel):
+    booking_id: int
+    booking_ref: str
+    trip_date: date
+    experience_code: ExperienceCode
+    experience_title: str
+    vehicle_name: str
+    registration_no: str
+    seat_count: int
+    seat_numbers: list[str]
+    base_amount: Decimal
+    gst_amount: Decimal
+    total_amount: Decimal
+    status: BookingStatus
+    created_at: datetime
