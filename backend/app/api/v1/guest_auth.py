@@ -1,4 +1,5 @@
 from datetime import timedelta
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response
 from redis.asyncio import Redis
@@ -30,7 +31,7 @@ router = APIRouter(prefix="/auth/guest", tags=["guest-auth"])
 @router.post("/send-otp", response_model=GuestSendOTPResponse)
 async def send_otp(
     payload: GuestSendOTPRequest,
-    redis: Redis = Depends(get_redis),
+    redis: Annotated[Redis, Depends(get_redis)],
 ) -> GuestSendOTPResponse:
     """Send a 6-digit OTP to a 10-digit Indian mobile number."""
     ttl = await send_guest_otp(
@@ -50,8 +51,8 @@ async def send_otp(
 async def verify_otp(
     payload: GuestVerifyOTPRequest,
     response: Response,
-    db: AsyncSession = Depends(get_db),
-    redis: Redis = Depends(get_redis),
+    db: Annotated[AsyncSession, Depends(get_db)],
+    redis: Annotated[Redis, Depends(get_redis)],
 ) -> GuestTokenResponse:
     """Verify OTP, upsert guest profile with latest room_number, and issue JWT."""
     meta = await verify_guest_otp(redis=redis, phone=payload.phone, otp=payload.otp)
@@ -105,7 +106,7 @@ async def verify_otp(
 
 @router.get("/me", response_model=GuestProfileResponse)
 async def get_guest_me(
-    current_guest: Guest = Depends(get_current_guest),
+    current_guest: Annotated[Guest, Depends(get_current_guest)],
 ) -> GuestProfileResponse:
     """Return the authenticated guest profile."""
     return GuestProfileResponse.model_validate(current_guest)

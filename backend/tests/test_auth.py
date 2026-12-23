@@ -72,23 +72,24 @@ class FakeDB:
 
     async def execute(self, stmt: object) -> _ScalarResult:
         sql = str(stmt)
+        where_clause = sql.split("WHERE", 1)[1] if "WHERE" in sql else ""
         params = stmt.compile().params  # type: ignore[attr-defined]
         if "FROM guests" in sql:
-            if "guests.phone" in sql:
+            if "guests.phone" in where_clause:
                 phone = next(iter(params.values()))
                 match = next((g for g in self.guests if g.phone == phone), None)
                 return _ScalarResult(match)
-            if "guests.id" in sql:
+            if "guests.id" in where_clause:
                 gid = next(iter(params.values()))
                 match = next((g for g in self.guests if g.id == gid), None)
                 return _ScalarResult(match)
         if "FROM admins" in sql:
-            if "admins.email" in sql:
+            if "admins.email" in where_clause:
                 email = next(iter(params.values()))
                 match = next((a for a in self.admins if a.email == email), None)
                 return _ScalarResult(match)
-            if "admins.id" in sql:
-                aid = params.get("id_1")
+            if "admins.id" in where_clause:
+                aid = next((v for v in params.values() if isinstance(v, int)), None)
                 match = next((a for a in self.admins if a.id == aid and a.is_active), None)
                 return _ScalarResult(match)
         return _ScalarResult(None)
@@ -108,9 +109,14 @@ class FakeDB:
 
 
 @pytest.fixture()
-def auth_env() -> tuple[FakeDB, FakeRedis]:
+def auth_env(monkeypatch: pytest.MonkeyPatch) -> tuple[FakeDB, FakeRedis]:
     fake_db = FakeDB()
     fake_redis = FakeRedis()
+    monkeypatch.setattr(
+        otp_service,
+        "get_sms_provider",
+        lambda: otp_service.ConsoleSMSProvider(),
+    )
 
     async def override_db():
         yield fake_db
@@ -182,7 +188,7 @@ def test_guest_verify_otp_attempts_upsert_and_me(
     auth_env: tuple[FakeDB, FakeRedis],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake_db, fake_redis = auth_env
+    _fake_db, fake_redis = auth_env
     monkeypatch.setattr(otp_service, "generate_otp", lambda: "654321")
 
     with TestClient(app) as client:

@@ -1,7 +1,7 @@
 import hashlib
 import hmac
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Annotated, Any
 
 import jwt
 from fastapi import Depends, HTTPException, Request, status
@@ -125,8 +125,8 @@ def _extract_token(
 
 async def get_current_guest(
     request: Request,
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    db: AsyncSession = Depends(get_db),
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Guest:
     """Authenticate a guest via Bearer token or HTTP-only cookie; strictly reject admin tokens."""
     token = _extract_token(request, credentials, cookie_name=GUEST_COOKIE_NAME)
@@ -164,8 +164,8 @@ async def get_current_guest(
 
 async def get_current_admin(
     request: Request,
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    db: AsyncSession = Depends(get_db),
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Admin:
     """Authenticate an admin via Bearer token; strictly reject guest tokens."""
     token = _extract_token(request, credentials)

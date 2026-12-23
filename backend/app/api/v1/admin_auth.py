@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,7 +26,7 @@ router = APIRouter(prefix="/auth/admin", tags=["admin-auth"])
 @router.post("/login", response_model=AdminTokenResponse)
 async def admin_login(
     payload: AdminLoginRequest,
-    db: AsyncSession = Depends(get_db),
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> AdminTokenResponse:
     """Authenticate an admin using email and Argon2 password hash."""
     admin = (
@@ -63,7 +65,7 @@ async def admin_login(
 @router.post("/refresh", response_model=AdminTokenResponse)
 async def admin_refresh(
     payload: AdminRefreshRequest,
-    db: AsyncSession = Depends(get_db),
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> AdminTokenResponse:
     """Issue fresh access and refresh tokens from a valid admin refresh token."""
     claims = decode_token(payload.refresh_token)
@@ -116,7 +118,7 @@ async def admin_refresh(
 
 @router.get("/me", response_model=AdminProfileResponse)
 async def get_admin_me(
-    current_admin: Admin = Depends(get_current_admin),
+    current_admin: Annotated[Admin, Depends(get_current_admin)],
 ) -> AdminProfileResponse:
     """Return the authenticated admin profile."""
     return AdminProfileResponse(
